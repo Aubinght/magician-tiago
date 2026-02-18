@@ -45,5 +45,6 @@ python3 main.py
 ### Commands
 - `explore [N]`:  Launch an automated exploration sequence of N steps.
 - `snap`:         Take a photo and save it locally.
+- `snap_rgbd`:    Take RGB and Depth photos.
 - `forward [s]`:  Move forward for s seconds.
 - `turn [s]`:     Rotate for s seconds.

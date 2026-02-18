@@ -44,6 +44,8 @@ def main():
                     explorer.run_routine(steps)
                 elif action == 'snap':
                     cam_ctrl.capture_image("snapshot.jpg")
+                elif action == 'snap_rgbd':
+                    cam_ctrl.capture_rgbd("snapshot")
                 elif action == 'forward':
                     dist = float(parts[1]) if len(parts) > 1 else 1.0 
                     move_ctrl.forward(duration=dist)
@@ -54,7 +56,7 @@ def main():
                     dist = float(parts[1]) if len(parts) > 1 else 1.0
                     move_ctrl.turn(duration=dist)
                 else:
-                    print("Commands: explore [steps], snap, forward [s], back [s], turn [s], exit")
+                    print("Commands: explore [steps], snap, snap_rgbd, forward [s], back [s], turn [s], exit")
         finally:
             client.disconnect()
 
