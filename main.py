@@ -1,5 +1,8 @@
 from tiago_controller.client import TiagoClient
 from tiago_controller.movement import MovementController
+from tiago_controller.camera import CameraInterface
+from tiago_controller.perception import SceneReconstructor
+from tiago_controller.exploration import ExplorationManager
 import getpass
 
 def main():
@@ -22,6 +25,9 @@ def main():
     if client.connect():
         # Initialize modules
         move_ctrl = MovementController(client)
+        cam_ctrl = CameraInterface(client)
+        perceiver = SceneReconstructor()
+        explorer = ExplorationManager(move_ctrl, cam_ctrl, perceiver)
         
         try:
             while True:
@@ -33,25 +39,25 @@ def main():
                 
                 if action == 'exit':
                     break
+                elif action == 'explore':
+                    steps = int(parts[1]) if len(parts) > 1 else 3
+                    explorer.run_routine(steps)
+                elif action == 'snap':
+                    cam_ctrl.capture_image("snapshot.jpg")
                 elif action == 'forward':
-                    dist = float(parts[1]) if len(parts) > 1 else 1.0 # time in seconds
-                    print(f"Moving forward for {dist}s")
+                    dist = float(parts[1]) if len(parts) > 1 else 1.0 
                     move_ctrl.forward(duration=dist)
                 elif action == 'back':
                     dist = float(parts[1]) if len(parts) > 1 else 1.0
-                    print(f"Moving backward for {dist}s")
                     move_ctrl.backward(duration=dist)
                 elif action == 'turn':
                     dist = float(parts[1]) if len(parts) > 1 else 1.0
-                    print(f"Turning for {dist}s")
                     move_ctrl.turn(duration=dist)
-                elif action == 'topics':
-                    out, err = client.execute_command("rostopic list")
-                    print(out)
                 else:
-                    print("Commands: forward [s], back [s], turn [s], topics, exit")
+                    print("Commands: explore [steps], snap, forward [s], back [s], turn [s], exit")
         finally:
             client.disconnect()
 
 if __name__ == "__main__":
     main()
+
