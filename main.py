@@ -1,8 +1,8 @@
 from tiago_controller.client import TiagoClient
-from tiago_controller.movement import MovementController
-from tiago_controller.camera import CameraInterface
-from tiago_controller.perception import SceneReconstructor
-from tiago_controller.exploration import ExplorationManager
+from tiago_controller.exploration.movement import MovementController
+from tiago_controller.perception.camera import CameraInterface
+from tiago_controller.perception.perception import SceneReconstructor
+from tiago_controller.exploration.exploration import ExplorationManager
 import getpass
 
 def main():
