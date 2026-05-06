@@ -114,7 +114,7 @@ except Exception:
                         theta_deg = float(parts[3]) if len(parts) > 3 else 0.0
                         import math
                         theta_rad = math.radians(theta_deg)
-                        res = move_ctrl.goto_safe(x, y, theta_rad, safe_dist=0.3)
+                        res = move_ctrl.goto_safe(x, y, theta_rad, safe_dist=0.6)
                         if res: print(res.strip())
                     else:
                         print("Usage: goto_safe <X> <Y> [Theta]")
