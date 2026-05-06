@@ -102,8 +102,28 @@ except Exception:
                         move_ctrl.set_pose(x, y, theta)
                     else:
                         print("Usage: set_pose <X> <Y> [Theta]")
+                elif action == 'collision':
+                    front, rear, head = move_ctrl.detect_collision()
+                    print(f"Front Laser Min : {front:.3f} m")
+                    print(f"Rear Laser Min  : {rear:.3f} m")
+                    print(f"Head Depth Min  : {head:.3f} m")
+                elif action == 'goto_safe':
+                    if len(parts) >= 3:
+                        x = float(parts[1])
+                        y = float(parts[2])
+                        theta_deg = float(parts[3]) if len(parts) > 3 else 0.0
+                        import math
+                        theta_rad = math.radians(theta_deg)
+                        res = move_ctrl.goto_safe(x, y, theta_rad, safe_dist=0.3)
+                        if res: print(res.strip())
+                    else:
+                        print("Usage: goto_safe <X> <Y> [Theta]")
+                elif action == 'caminfo':
+                    topic = parts[1] if len(parts) > 1 else "/xtion/rgb/camera_info"
+                    print(f"Fetching CameraInfo from {topic}...")
+                    print(cam_ctrl.get_camera_info(topic=topic))
                 else:
-                    print("Commands: explore [steps], snap, snap_rgbd, gps, laser, goto <x><y>[t], goto_odom <x><y>[t], set_pose <x><y>[t], forward [s], back [s], turn [s], exit")
+                    print("Commands: explore [steps], snap, snap_rgbd, gps, laser, collision, caminfo [topic], goto <x><y>[t], goto_safe <x><y>[t], goto_odom <x><y>[t], set_pose <x><y>[t], forward [s], back [s], turn [s], exit")
         finally:
             client.disconnect()
 

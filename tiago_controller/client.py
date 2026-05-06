@@ -36,7 +36,7 @@ class TiagoClient:
             return None, "Not connected"
             
         # Source ROS setup (ROS 2 Humble/Foxy first, then fallback to ROS 1)
-        full_command = f"source /opt/ros/humble/setup.bash || source /opt/ros/foxy/setup.bash || source /opt/ros/galactic/setup.bash || source /opt/ros/noetic/setup.bash || source /opt/ros/melodic/setup.bash || source /opt/ros/kinetic/setup.bash; {command}"
+        full_command = f"source /opt/ros/humble/setup.bash 2>/dev/null || source /opt/ros/foxy/setup.bash 2>/dev/null || source /opt/ros/galactic/setup.bash 2>/dev/null || source /opt/ros/noetic/setup.bash 2>/dev/null || source /opt/ros/melodic/setup.bash 2>/dev/null || source /opt/ros/kinetic/setup.bash 2>/dev/null; {command}"
         
         print(f"Executing: {command}")
         stdin, stdout, stderr = self.client.exec_command(full_command)

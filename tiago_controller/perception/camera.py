@@ -156,3 +156,56 @@ except Exception as e:
         except Exception as e:
             print(f"Camera error: {e}")
             return False
+
+    def get_camera_info(self, topic="/xtion/rgb/camera_info"):
+        """
+        Executes a ROS 2 script to get intrinsic camera parameters.
+        """
+        remote_code = f"""
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import CameraInfo
+import sys
+
+class CamInfo(Node):
+    def __init__(self):
+        super().__init__('caminfo')
+        self.sub = self.create_subscription(
+            CameraInfo,
+            '{topic}',
+            self.cb,
+            10)
+
+    def cb(self, msg: CameraInfo):
+        K = msg.k  # 3x3 row-major
+        fx, fy, cx, cy = K[0], K[4], K[2], K[5]
+        print(f"fx={{fx:.2f}} fy={{fy:.2f}} cx={{cx:.2f}} cy={{cy:.2f}}")
+        sys.exit(0)
+
+def main():
+    rclpy.init()
+    node = CamInfo()
+    try:
+        rclpy.spin(node)
+    except SystemExit:
+        pass
+    except Exception as e:
+        print(f"Error: {{e}}")
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+if __name__ == '__main__':
+    main()
+"""
+        remote_script_path = "/tmp/tiago_get_caminfo.py"
+        try:
+            with self.client.sftp.file(remote_script_path, 'w') as f:
+                f.write(remote_code)
+            out, err = self.client.execute_command(f"python3 {remote_script_path}")
+            if out:
+                return out.strip()
+            return err.strip()
+        except Exception as e:
+            return f"Camera info error: {e}"

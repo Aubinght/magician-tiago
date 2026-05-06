@@ -32,7 +32,7 @@ class TiagoClient:
         # We try a few common ones or just rely on the user having it in .bashrc if we force interactive
         # But for non-interactive 'exec_command', we must source explicitly.
         # Let's try to source the global one.
-        full_command = f"source /opt/ros/noetic/setup.bash || source /opt/ros/melodic/setup.bash || source /opt/ros/kinetic/setup.bash; {command}"
+        full_command = f"source /opt/ros/noetic/setup.bash 2>/dev/null || source /opt/ros/melodic/setup.bash 2>/dev/null || source /opt/ros/kinetic/setup.bash 2>/dev/null; {command}"
         
         print(f"Executing: {command}") # Print the clean command for user, run the full one
         stdin, stdout, stderr = self.client.exec_command(full_command)
