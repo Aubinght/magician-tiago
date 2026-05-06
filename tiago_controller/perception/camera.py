@@ -159,42 +159,25 @@ except Exception as e:
 
     def get_camera_info(self, topic="/xtion/rgb/camera_info"):
         """
-        Executes a ROS 2 script to get intrinsic camera parameters.
+        Executes a ROS 1 script to get intrinsic camera parameters.
         """
         remote_code = f"""
-import rclpy
-from rclpy.node import Node
+import rospy
 from sensor_msgs.msg import CameraInfo
 import sys
 
-class CamInfo(Node):
-    def __init__(self):
-        super().__init__('caminfo')
-        self.sub = self.create_subscription(
-            CameraInfo,
-            '{topic}',
-            self.cb,
-            10)
-
-    def cb(self, msg: CameraInfo):
-        K = msg.k  # 3x3 row-major
+def main():
+    rospy.init_node('ssh_caminfo_node', anonymous=True, disable_signals=True)
+    try:
+        msg = rospy.wait_for_message('{topic}', CameraInfo, timeout=3.0)
+        # En ROS 1, c'est msg.K (majuscule)
+        K = msg.K  # 3x3 row-major
         fx, fy, cx, cy = K[0], K[4], K[2], K[5]
         print(f"fx={{fx:.2f}} fy={{fy:.2f}} cx={{cx:.2f}} cy={{cy:.2f}}")
-        sys.exit(0)
-
-def main():
-    rclpy.init()
-    node = CamInfo()
-    try:
-        rclpy.spin(node)
-    except SystemExit:
-        pass
+    except rospy.ROSException:
+        print(f"Erreur : Aucun message recu sur le topic '{{topic}}' apres 3 secondes. Verifiez le nom du topic.")
     except Exception as e:
-        print(f"Error: {{e}}")
-    finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        print(f"Erreur: {{e}}")
 
 if __name__ == '__main__':
     main()
