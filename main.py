@@ -94,8 +94,16 @@ except Exception:
                         subprocess.run(args)
                     else:
                         print("Usage: goto_odom <X> <Y> [Theta]")
+                elif action == 'set_pose':
+                    if len(parts) >= 3:
+                        x = float(parts[1])
+                        y = float(parts[2])
+                        theta = float(parts[3]) if len(parts) > 3 else 0.0
+                        move_ctrl.set_pose(x, y, theta)
+                    else:
+                        print("Usage: set_pose <X> <Y> [Theta]")
                 else:
-                    print("Commands: explore [steps], snap, snap_rgbd, gps, laser, goto <x><y>[t], goto_odom <x><y>[t], forward [s], back [s], turn [s], exit")
+                    print("Commands: explore [steps], snap, snap_rgbd, gps, laser, goto <x><y>[t], goto_odom <x><y>[t], set_pose <x><y>[t], forward [s], back [s], turn [s], exit")
         finally:
             client.disconnect()
 
