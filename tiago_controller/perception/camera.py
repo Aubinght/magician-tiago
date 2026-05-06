@@ -7,10 +7,17 @@ class CameraInterface:
         self.image_topic = "/xtion/rgb/image_raw"
         self.temp_remote_path = "/tmp/tiago_capture.jpg"
 
-    def capture_image(self, local_filename):
+    def capture_image(self, local_filename="snapshot.jpg"):
         """
-        Captures an image from the robot and saves it locally.
+        Captures an image from the robot and saves it locally in captured_data/.
         """
+        import datetime
+        os.makedirs("captured_data", exist_ok=True)
+        # S'assure que le fichier va dans captured_data avec un timestamp
+        base, ext = os.path.splitext(os.path.basename(local_filename))
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        final_local_path = os.path.join("captured_data", f"{base}_{timestamp}{ext}")
+
         # Python script to run ON THE ROBOT
         # We use cv_bridge to convert ROS image to OpenCV image, then save as jpg
         remote_code = f"""
@@ -54,19 +61,29 @@ except CvBridgeError as e:
                 return False
 
             # 3. Download the image
-            print(f"Downloading to {local_filename}...")
-            self.client.sftp.get(self.temp_remote_path, local_filename)
+            print(f"Downloading to {final_local_path}...")
+            try:
+                self.client.sftp.close()
+            except Exception: pass
+            self.client.sftp = self.client.client.open_sftp()
+            
+            self.client.sftp.get(self.temp_remote_path, final_local_path)
             return True
             
         except Exception as e:
             print(f"Camera error: {e}")
             return False
 
-    def capture_rgbd(self, local_prefix):
+    def capture_rgbd(self, local_prefix="snapshot"):
         """
-        Captures RGB and Depth images and saves them locally.
-        Saves as {local_prefix}_rgb.jpg and {local_prefix}_depth.png
+        Captures RGB and Depth images and saves them locally in captured_data/.
+        Saves as captured_data/{local_prefix}_{timestamp}_rgb.jpg and _depth.png
         """
+        import datetime
+        os.makedirs("captured_data", exist_ok=True)
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        prefix = os.path.join("captured_data", f"{os.path.basename(local_prefix)}_{timestamp}")
+
         depth_topic = "/xtion/depth_registered/image_raw"
         temp_rgb = "/tmp/tiago_capture_rgb.jpg"
         temp_depth = "/tmp/tiago_capture_depth.png"
@@ -126,9 +143,14 @@ except Exception as e:
                 return False
 
             # Download files
-            print(f"Downloading to {local_prefix}_rgb.jpg and {local_prefix}_depth.png...")
-            self.client.sftp.get(temp_rgb, f"{local_prefix}_rgb.jpg")
-            self.client.sftp.get(temp_depth, f"{local_prefix}_depth.png")
+            print(f"Downloading to {prefix}_rgb.jpg and {prefix}_depth.png...")
+            try:
+                self.client.sftp.close()
+            except Exception: pass
+            self.client.sftp = self.client.client.open_sftp()
+            
+            self.client.sftp.get(temp_rgb, f"{prefix}_rgb.jpg")
+            self.client.sftp.get(temp_depth, f"{prefix}_depth.png")
             return True
             
         except Exception as e:

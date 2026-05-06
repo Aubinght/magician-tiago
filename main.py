@@ -4,6 +4,7 @@ from tiago_controller.perception.camera import CameraInterface
 from tiago_controller.perception.perception import SceneReconstructor
 from tiago_controller.exploration.exploration import ExplorationManager
 import getpass
+import subprocess
 
 def main():
     # Load password from file if it exists (dev convenience)
@@ -55,8 +56,46 @@ def main():
                 elif action == 'turn':
                     dist = float(parts[1]) if len(parts) > 1 else 1.0
                     move_ctrl.turn(duration=dist)
+                elif action == 'gps':
+                    remote_code = """
+import rospy; import sys
+rospy.init_node('ssh_gps_reader', anonymous=True, disable_signals=True)
+try:
+    from sensor_msgs.msg import NavSatFix
+    msg = rospy.wait_for_message('/gps/fix', NavSatFix, timeout=2.0)
+    print(f"GPS Fix -> Latitude: {msg.latitude}, Longitude: {msg.longitude}")
+except Exception:
+    try:
+        from nav_msgs.msg import Odometry
+        msg = rospy.wait_for_message('/direct_laser_odometry/odom', Odometry, timeout=2.0)
+        print(f"Laser Odom -> X: {msg.pose.pose.position.x}, Y: {msg.pose.pose.position.y}")
+    except Exception as e:
+        print("Odom indisponible:", e)
+"""
+                    with client.sftp.file("/tmp/get_gps.py", 'w') as f:
+                        f.write(remote_code)
+                    out, err = client.execute_command("python3 /tmp/get_gps.py")
+                    print(out.strip() if out else err.strip())
+                elif action == 'laser':
+                    subprocess.run(["python3", "telecommande/recuperer_laser.py"])
+                elif action == 'goto':
+                    if len(parts) >= 3:
+                        args = ["python3", "telecommande/aller_a.py", parts[1], parts[2]]
+                        if len(parts) > 3:
+                            args.append(parts[3])
+                        subprocess.run(args)
+                    else:
+                        print("Usage: goto <X> <Y> [Theta]")
+                elif action == 'goto_odom':
+                    if len(parts) >= 3:
+                        args = ["python3", "telecommande/aller_a_odom.py", parts[1], parts[2]]
+                        if len(parts) > 3:
+                            args.append(parts[3])
+                        subprocess.run(args)
+                    else:
+                        print("Usage: goto_odom <X> <Y> [Theta]")
                 else:
-                    print("Commands: explore [steps], snap, snap_rgbd, forward [s], back [s], turn [s], exit")
+                    print("Commands: explore [steps], snap, snap_rgbd, gps, laser, goto <x><y>[t], goto_odom <x><y>[t], forward [s], back [s], turn [s], exit")
         finally:
             client.disconnect()
 

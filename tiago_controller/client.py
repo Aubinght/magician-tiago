@@ -15,7 +15,14 @@ class TiagoClient:
         self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         try:
             print(f"Connecting to {self.hostname}...")
-            self.client.connect(self.hostname, username=self.username, password=self.password)
+            self.client.connect(self.hostname, username=self.username, password=self.password, timeout=10)
+            
+            # Paramétrer un "keepalive" réseau pour éviter le crash Errno 60 
+            # quand le robot prend du temps à générer l'image (évite que le routeur ou l'OS tue la socket SSH)
+            transport = self.client.get_transport()
+            if transport:
+                transport.set_keepalive(5)
+                
             self.sftp = self.client.open_sftp()
             print("Connected successfully.")
             return True
@@ -28,8 +35,8 @@ class TiagoClient:
         if not self.client:
             return None, "Not connected"
             
-        # Source ROS setup
-        full_command = f"source /opt/ros/noetic/setup.bash || source /opt/ros/melodic/setup.bash || source /opt/ros/kinetic/setup.bash; {command}"
+        # Source ROS setup (ROS 2 Humble/Foxy first, then fallback to ROS 1)
+        full_command = f"source /opt/ros/humble/setup.bash || source /opt/ros/foxy/setup.bash || source /opt/ros/galactic/setup.bash || source /opt/ros/noetic/setup.bash || source /opt/ros/melodic/setup.bash || source /opt/ros/kinetic/setup.bash; {command}"
         
         print(f"Executing: {command}")
         stdin, stdout, stderr = self.client.exec_command(full_command)
