@@ -149,9 +149,11 @@ except Exception as e:
             except Exception: pass
             self.client.sftp = self.client.client.open_sftp()
             
-            self.client.sftp.get(temp_rgb, f"{prefix}_rgb.jpg")
-            self.client.sftp.get(temp_depth, f"{prefix}_depth.png")
-            return True
+            rgb_path = f"{prefix}_rgb.jpg"
+            depth_path = f"{prefix}_depth.png"
+            self.client.sftp.get(temp_rgb, rgb_path)
+            self.client.sftp.get(temp_depth, depth_path)
+            return rgb_path, depth_path
             
         except Exception as e:
             print(f"Camera error: {e}")

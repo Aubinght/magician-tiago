@@ -1,6 +1,7 @@
 from tiago_controller.client import TiagoClient
 from tiago_controller.exploration.movement import MovementController
 from tiago_controller.perception.camera import CameraInterface
+from tiago_controller.perception.capture_pose import capture_rgbd_with_pose
 from tiago_controller.perception.perception import SceneReconstructor
 from tiago_controller.exploration.exploration import ExplorationManager
 import getpass
@@ -47,6 +48,13 @@ def main():
                     cam_ctrl.capture_image("snapshot.jpg")
                 elif action == 'snap_rgbd':
                     cam_ctrl.capture_rgbd("snapshot")
+                elif action == 'snap_rgbd_pose':
+                    # Capture rgbd and pose together (best-effort sync)
+                    pose_info = capture_rgbd_with_pose(cam_ctrl, parent='map', child='xtion_depth_optical_frame')
+                    if pose_info:
+                        print(pose_info)
+                    else:
+                        print('Capture failed')
                 elif action == 'forward':
                     dist = float(parts[1]) if len(parts) > 1 else 1.0 
                     move_ctrl.forward(duration=dist)
@@ -76,6 +84,38 @@ except Exception:
                         f.write(remote_code)
                     out, err = client.execute_command("python3 /tmp/get_gps.py")
                     print(out.strip() if out else err.strip())
+                elif action == 'rosenv':
+                    remote_code = """
+echo "ROS_DISTRO=$ROS_DISTRO"
+echo "--- /opt/ros ---"
+ls /opt/ros 2>/dev/null || true
+echo "--- which python3 ---"
+which python3 || true
+echo "--- rclpy ---"
+python3 -c "import rclpy; print(rclpy.__file__)" 2>&1 || true
+"""
+                    out, err = client.execute_command(remote_code)
+                    if out:
+                        print(out.strip())
+                    if err:
+                        print(err.strip())
+                elif action == 'tf_list':
+                    remote_code = """
+import rospy
+import tf2_ros
+
+rospy.init_node('ssh_tf_list', anonymous=True, disable_signals=True)
+tf_buffer = tf2_ros.Buffer()
+tf_listener = tf2_ros.TransformListener(tf_buffer)
+
+rospy.sleep(1.0)
+frames = tf_buffer.all_frames_as_string()
+print(frames if frames else 'No TF frames received')
+"""
+                    with client.sftp.file("/tmp/tf_list.py", 'w') as f:
+                        f.write(remote_code)
+                    out, err = client.execute_command("python3 /tmp/tf_list.py")
+                    print(out.strip() if out else err.strip())
                 elif action == 'laser':
                     subprocess.run(["python3", "telecommande/recuperer_laser.py"])
                 elif action == 'goto':
@@ -103,7 +143,7 @@ except Exception:
                     else:
                         print("Usage: set_pose <X> <Y> [Theta]")
                 else:
-                    print("Commands: explore [steps], snap, snap_rgbd, gps, laser, goto <x><y>[t], goto_odom <x><y>[t], set_pose <x><y>[t], forward [s], back [s], turn [s], exit")
+                    print("Commands: explore [steps], snap, snap_rgbd, snap_rgbd_pose, rosenv, tf_list, gps, laser, goto <x><y>[t], goto_odom <x><y>[t], set_pose <x><y>[t], forward [s], back [s], turn [s], exit")
         finally:
             client.disconnect()
 
