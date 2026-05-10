@@ -158,3 +158,39 @@ except Exception as e:
         except Exception as e:
             print(f"Camera error: {e}")
             return False
+
+    def get_camera_info(self, topic="/xtion/rgb/camera_info"):
+        """
+        Executes a ROS 1 script to get intrinsic camera parameters.
+        """
+        remote_code = f"""
+import rospy
+from sensor_msgs.msg import CameraInfo
+import sys
+
+def main():
+    rospy.init_node('ssh_caminfo_node', anonymous=True, disable_signals=True)
+    try:
+        msg = rospy.wait_for_message('{topic}', CameraInfo, timeout=3.0)
+        # En ROS 1, c'est msg.K (majuscule)
+        K = msg.K  # 3x3 row-major
+        fx, fy, cx, cy = K[0], K[4], K[2], K[5]
+        print(f"fx={{fx:.2f}} fy={{fy:.2f}} cx={{cx:.2f}} cy={{cy:.2f}}")
+    except rospy.ROSException:
+        print(f"Erreur : Aucun message recu sur le topic '{{topic}}' apres 3 secondes. Verifiez le nom du topic.")
+    except Exception as e:
+        print(f"Erreur: {{e}}")
+
+if __name__ == '__main__':
+    main()
+"""
+        remote_script_path = "/tmp/tiago_get_caminfo.py"
+        try:
+            with self.client.sftp.file(remote_script_path, 'w') as f:
+                f.write(remote_code)
+            out, err = self.client.execute_command(f"python3 {remote_script_path}")
+            if out:
+                return out.strip()
+            return err.strip()
+        except Exception as e:
+            return f"Camera info error: {e}"
