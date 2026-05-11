@@ -1,0 +1,238 @@
+"""
+Test de la fusion TSDF sur deux paires RGB-D réelles (Orbbec Astra S / TIAGo).
+
+Prérequis — placer dans images_reelles/ :
+    snapshot_XXXXXXXX_XXXXXX_rgb.jpg    snapshot_XXXXXXXX_XXXXXX_depth.png
+    snapshot_YYYYYYYY_YYYYYY_rgb.jpg    snapshot_YYYYYYYY_YYYYYY_depth.png
+
+    Depth PNG : uint16, valeurs en millimètres (format standard Orbbec/RealSense).
+
+Lancement :
+    python test_tsdf_fusion_reeles
+
+Résultats :
+    merged.ply  → nuage fusionné (MeshLab / CloudCompare)
+    frame0.ply  → nuage frame 0 seul
+    frame1.ply  → nuage frame 1 seul
+"""
+
+import sys, os
+import numpy as np
+import cv2
+import open3d as o3d
+import torch
+
+# ── Import TSDFFusion ─────────────────────────────────────────────────────────
+_HERE  = os.path.dirname(os.path.abspath(__file__))
+_ROOT  = os.path.abspath(os.path.join(_HERE, "..", "..", ".."))   # MAGICIAN_last
+_TIAGO = os.path.join(_ROOT, "tiago_integration")
+if not os.path.isdir(_TIAGO):
+    _TIAGO = _HERE   # fallback : tsdf_fusion.py copié à côté du script
+sys.path.insert(0, _TIAGO)
+from tsdf_fusion import TSDFFusion
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Paramètres — identiques à ton code existant
+# ─────────────────────────────────────────────────────────────────────────────
+FX, FY     = 521.82, 521.83
+CX, CY     = 331.75, 236.73
+IMG_H, IMG_W = 480, 640
+MIN_DEPTH   = 0.1       # portée min Astra S
+MAX_DEPTH   = 8.0      # portée max Astra S
+VOXEL_SIZE  = 0.01      # 5 cm — adapté à la portée 8 m sur CPU
+DEPTH_SCALE = 1000.0    # PNG uint16 en mm → diviser par 1000 pour avoir des mètres
+
+_IMG = os.path.join(_HERE, "images_reelles")
+PAIRS = [
+    (os.path.join(_IMG, "snapshot_20260506_175250_rgb.jpg"),  os.path.join(_IMG, "snapshot_20260506_175250_depth.png")),
+    (os.path.join(_IMG, "snapshot_20260506_175245_rgb.jpg"),  os.path.join(_IMG, "snapshot_20260506_175245_depth.png")),
+]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Chargement — reprend exactement ta logique
+# ─────────────────────────────────────────────────────────────────────────────
+
+def load_frame(rgb_path: str, depth_path: str):
+    """Retourne (rgb uint8 H×W×3, depth float32 H×W en mètres, 0=invalide).
+
+    RGB  : JPG ou PNG, chargé tel quel en uint8.
+    Depth: PNG uint16 (mm) ou NPY (déjà en mètres) — détecté par extension.
+    """
+    raw = cv2.imread(rgb_path)
+    if raw is None:
+        raise FileNotFoundError(f"RGB introuvable : {rgb_path}")
+    rgb = cv2.cvtColor(raw, cv2.COLOR_BGR2RGB)
+
+    if depth_path.endswith(".npy"):
+        depth_m = np.load(depth_path).astype(np.float32)
+    else:
+        # PNG uint16 en millimètres — IMREAD_UNCHANGED préserve les 16 bits
+        raw_depth = cv2.imread(depth_path, cv2.IMREAD_UNCHANGED)
+        if raw_depth is None:
+            raise FileNotFoundError(f"Depth introuvable : {depth_path}")
+        depth_m = raw_depth.astype(np.float32) / DEPTH_SCALE
+
+    depth_m[(depth_m < MIN_DEPTH) | (depth_m > MAX_DEPTH)] = 0.0
+
+    if depth_m.shape != (IMG_H, IMG_W):
+        depth_m = cv2.resize(depth_m, (IMG_W, IMG_H), interpolation=cv2.INTER_NEAREST)
+    if rgb.shape[:2] != (IMG_H, IMG_W):
+        rgb = cv2.resize(rgb, (IMG_W, IMG_H))
+
+    return rgb, depth_m
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Conversion depth → nuage Open3D (repère caméra) — même projection que ton code
+# ─────────────────────────────────────────────────────────────────────────────
+
+def depth_to_pcd(depth_m: np.ndarray) -> o3d.geometry.PointCloud:
+    """Reprojecte depth (H×W float32 m) en nuage 3D, identique à ta boucle u/v."""
+    H, W = depth_m.shape
+    u, v = np.meshgrid(np.arange(W), np.arange(H))
+
+    Z = depth_m
+    X = (u - CX) * Z / FX
+    Y = (v - CY) * Z / FY
+
+    valid = Z > 0
+    pts = np.stack([X[valid], Y[valid], Z[valid]], axis=1).astype(np.float32)
+
+    pcd = o3d.geometry.PointCloud()
+    pcd.points = o3d.utility.Vector3dVector(pts)
+    return pcd
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ICP pour estimer la pose relative entre les deux frames
+# ─────────────────────────────────────────────────────────────────────────────
+
+def estimate_relative_pose(pcd_ref: o3d.geometry.PointCloud,
+                           pcd_src: o3d.geometry.PointCloud) -> np.ndarray:
+    """
+    Retourne T_ref_src (4×4) tel que  p_ref ≈ T_ref_src @ p_src.
+    (ICP : aligne pcd_src sur pcd_ref)
+    """
+    ds_ref = pcd_ref.voxel_down_sample(VOXEL_SIZE * 3)
+    ds_src = pcd_src.voxel_down_sample(VOXEL_SIZE * 3)
+
+    reg = o3d.pipelines.registration.registration_icp(
+        source=ds_src,
+        target=ds_ref,
+        max_correspondence_distance=VOXEL_SIZE * 15,
+        estimation_method=(
+            o3d.pipelines.registration.TransformationEstimationPointToPoint()
+        ),
+        criteria=o3d.pipelines.registration.ICPConvergenceCriteria(
+            max_iteration=300, relative_fitness=1e-6, relative_rmse=1e-6,
+        ),
+    )
+    print(f"  ICP fitness={reg.fitness:.3f}  rmse={reg.inlier_rmse*100:.1f} cm")
+    if reg.fitness < 0.30:
+        print("  /!\\ fitness faible — chevauchement insuffisant, "
+              "fusion approximative.")
+    return reg.transformation   # T_ref_src
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Main
+# ─────────────────────────────────────────────────────────────────────────────
+
+def main():
+    intrinsic_o3d = o3d.camera.PinholeCameraIntrinsic(
+        IMG_W, IMG_H, FX, FY, CX, CY)
+
+    # 1. Chargement
+    print("=== Chargement ===")
+    frames = []
+    for i, (rgb_p, dep_p) in enumerate(PAIRS):
+        rgb, depth = load_frame(rgb_p, dep_p)
+        d_valid = depth[depth > 0]
+        print(f"  Frame {i}: {len(d_valid):,} pixels valides | "
+              f"depth [{d_valid.min():.2f}, {d_valid.max():.2f}] m")
+        frames.append((rgb, depth))
+
+    # 2. Nuages caméra pour l'ICP (même reprojection que ton code)
+    print("\n=== Nuages pour ICP ===")
+    pcd0 = depth_to_pcd(frames[0][1])
+    pcd1 = depth_to_pcd(frames[1][1])
+    print(f"  pcd0 : {len(pcd0.points):,} pts  |  pcd1 : {len(pcd1.points):,} pts")
+    o3d.io.write_point_cloud("frame0_reel.ply", pcd0)
+    o3d.io.write_point_cloud("frame1_reel.ply", pcd1)
+
+    # 3. Pose relative (frame 0 = origine monde)
+    print("\n=== ICP ===")
+    T_cam0_cam1 = estimate_relative_pose(pcd0, pcd1)
+
+    # world→camera extrinsics :
+    #   frame 0 : caméra 0 IS le monde  →  E0 = I
+    #   frame 1 : E1 = inv(T_cam0_cam1)
+    extrinsic_0 = np.eye(4, dtype=np.float64)
+    extrinsic_1 = np.linalg.inv(T_cam0_cam1)
+    t = T_cam0_cam1[:3, 3]
+    print(f"  Déplacement cam0→cam1 : ({t[0]:.3f}, {t[1]:.3f}, {t[2]:.3f}) m")
+
+    # 4. TSDF fusion
+    print("\n=== TSDF Fusion ===")
+    tsdf = TSDFFusion(
+        x_min=np.array([-10.0, -1.5,  0.0]),
+        x_max=np.array([ 10.0,  3.0, 10.0]),
+        voxel_size=VOXEL_SIZE,
+        depth_max=MAX_DEPTH,
+    )
+    print(f"  Backend : {'GPU (CUDA)' if tsdf.use_gpu else 'CPU'}")
+
+    tsdf.integrate(frames[0][1], frames[0][0], intrinsic_o3d, extrinsic_0)
+    print("  Frame 0 intégrée.")
+    tsdf.integrate(frames[1][1], frames[1][0], intrinsic_o3d, extrinsic_1)
+    print("  Frame 1 intégrée.")
+
+
+    # 5. Extraction + COLORISATION
+    merged_pts = tsdf.extract_point_cloud()   # (N, 3) float32 torch tensor
+    print(f"\n=== Résultat : {len(merged_pts):,} points fusionnés ===")
+    if len(merged_pts) > 0:
+        print(f"  X : [{merged_pts[:,0].min():.2f}, {merged_pts[:,0].max():.2f}] m")
+        print(f"  Y : [{merged_pts[:,1].min():.2f}, {merged_pts[:,1].max():.2f}] m")
+        print(f"  Z : [{merged_pts[:,2].min():.2f}, {merged_pts[:,2].max():.2f}] m")
+
+    # COLORISATION (corrigée)
+    pts = merged_pts.numpy()
+    X, Y, Z = pts[:, 0], pts[:, 1], pts[:, 2]
+
+    u = FX * X / Z + CX
+    v = FY * Y / Z + CY
+
+    valid_color = (
+        (Z > 0) &
+        (u >= 0) & (u < IMG_W) &
+        (v >= 0) & (v < IMG_H)
+    )
+
+    colors = np.zeros((len(pts), 3), dtype=np.float32)
+
+    if np.any(valid_color):
+        u_int = np.floor(u[valid_color]).astype(np.int32)
+        v_int = np.floor(v[valid_color]).astype(np.int32)
+        u_int = np.clip(u_int, 0, IMG_W - 1)
+        v_int = np.clip(v_int, 0, IMG_H - 1)
+
+        rgb0 = frames[0][0].astype(np.float32) / 255.0
+        colors[valid_color] = rgb0[v_int, u_int]
+
+        print(f"  Couleurs frame0 : {np.sum(valid_color)}/{len(pts)} pts ({100*np.sum(valid_color)/len(pts):.1f}%)")
+        print(f"  RGB range : [{colors.min():.3f}, {colors.max():.3f}]")
+
+    # 6. Sauvegarde COLORÉE (UN SEUL out !)
+    out = o3d.geometry.PointCloud()
+    out.points = o3d.utility.Vector3dVector(pts)
+    out.colors = o3d.utility.Vector3dVector(colors)
+    o3d.io.write_point_cloud("merged_reel.ply", out)
+    o3d.io.write_point_cloud("frame0_reel.ply", pcd0)
+    o3d.io.write_point_cloud("frame1_reel.ply", pcd1)
+
+    print("\n✅ Sauvegarde OK : merged_reel.ply (RGB) + frames isolées")
+    print("→ MeshLab/CloudCompare : merged_reel.ply doit être COLORÉ !")
+if __name__ == "__main__":
+    main()
