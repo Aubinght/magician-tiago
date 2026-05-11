@@ -4,6 +4,7 @@ from tiago_controller.perception.camera import CameraInterface
 from tiago_controller.perception.capture_pose import capture_rgbd_with_pose
 from tiago_controller.perception.perception import SceneReconstructor
 from tiago_controller.exploration.exploration import ExplorationManager
+from magician_bridge import MagicianTiagoBridge, run_magician_bridge_demo
 import getpass
 import subprocess
 
@@ -158,12 +159,26 @@ print(frames if frames else 'No TF frames received')
                         if res: print(res.strip())
                     else:
                         print("Usage: goto_safe <X> <Y> [Theta]")
+                elif action == 'm2_demo':
+                    run_magician_bridge_demo(client)
+                elif action == 'm2_goto':
+                    if len(parts) >= 6:
+                        pose = tuple(float(p) for p in parts[1:6])
+                        bridge = MagicianTiagoBridge(client)
+                        bridge.execute_goal(pose)
+                    else:
+                        print("Usage: m2_goto <X> <Y> <Z> <elev_deg> <azim_deg>  (unités MAGICIAN internes)")
                 elif action == 'caminfo':
                     topic = parts[1] if len(parts) > 1 else "/xtion/rgb/camera_info"
                     print(f"Fetching CameraInfo from {topic}...")
                     print(cam_ctrl.get_camera_info(topic=topic))
                 else:
-                    print("Commands: explore [steps], snap, snap_rgbd, gps, laser, collision, caminfo [topic], goto <x><y>[t], goto_safe <x><y>[t], goto_odom <x><y>[t], set_pose <x><y>[t], forward [s], back [s], turn [s], exit")
+                    print("Commands: explore [steps], snap, snap_rgbd, gps, laser, collision, caminfo [topic]")
+                    print("          goto <x><y>[t], goto_safe <x><y>[t], goto_odom <x><y>[t], set_pose <x><y>[t]")
+                    print("          forward [s], back [s], turn [s]")
+                    print("          m2_demo                              — affiche la conversion Maillon 2")
+                    print("          m2_goto <X> <Y> <Z> <elev> <azim>   — exécute un goal MAGICIAN sur TIAGo")
+                    print("          exit")
         finally:
             client.disconnect()
 
