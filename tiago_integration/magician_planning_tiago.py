@@ -185,15 +185,27 @@ def compute_magician_trajectory_tiago(
         surface_scene.set_all_features_to_value(value=1.)
 
         # Compute coverage gain for evaluation.
-        # NOTE (real deployment): gt_scene requires a ground-truth mesh that does not
-        # exist in real deployment. This call must be disabled or replaced by a proxy
-        # metric (e.g. tsdf voxel count). See TIAGO_INTEGRATION.md.
+        # In real deployment gt_scene has no GT surface points (no mesh exists), so
+        # scene_coverage() would return coverage/0 → ZeroDivisionError.
+        # We guard against that: when n_gt_pts == 0, substitute a TSDF-based proxy
+        # (number of occupied voxels, normalised to [0, 1]) or fall back to 0.
         current_coverage = gt_scene.scene_coverage(
             covered_scene, surface_epsilon=2 * test_resolution * params.scene_scale_factor,
         )
+        _, n_gt_pts = current_coverage
+        if n_gt_pts > 0:
+            current_cov = current_coverage[0].item() if current_coverage[0] != 0. else 0.
+        elif tsdf is not None:
+            # Proxy metric: fraction of camera grid positions that have been visited.
+            n_visited = len(camera.X_cam_history)
+            total_poses = (
+                settings.camera.pose_l * settings.camera.pose_w * settings.camera.pose_h
+            )
+            current_cov = min(1.0, n_visited / max(total_poses, 1))
+        else:
+            current_cov = 0.0
         if pose_i % 5 == 0:
-            print("==========current coverage:", current_coverage)
-        current_cov = current_coverage[0].item() if current_coverage[0] != 0. else 0.
+            print("==========current coverage:", current_cov)
         coverage_evolution.append(current_cov / settings.scene.visibility_ratio)
 
         # Occupancy field prediction
@@ -309,7 +321,13 @@ def compute_magician_trajectory_tiago(
                     target_loc = X_neighbor[0].cpu().numpy()
 
                     if bs_i == 0:
-                        if line_segment_mesh_intersection(current_loc, target_loc, intersector):
+                        # Skip poses where the straight path crosses the mesh.
+                        # In real deployment intersector is None (no mesh), so we
+                        # conservatively allow all poses and rely on occupied_pose.pt
+                        # + MoveBase obstacle avoidance instead.
+                        if intersector is not None and line_segment_mesh_intersection(
+                            current_loc, target_loc, intersector
+                        ):
                             continue
                     else:
                         if line_segment_intersects_point_cloud_region(
