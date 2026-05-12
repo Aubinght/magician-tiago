@@ -1,0 +1,20 @@
+# Dependencies for tiago_integration/room_scan_manual.py
+# Pin NumPy<2 to keep ABI compatibility with scipy/sklearn/open3d wheels.
+numpy==1.26.4
+fsspec==2023.10.0
+scipy==1.11.4
+scikit-learn==1.7.2
+
+# 3D + vision stack
+open3d==0.19.0
+opencv-python==4.10.0.84
+
+# PyTorch stack (CPU wheels on macOS)
+torch==2.4.1
+torchvision==0.19.1
+
+# Runtime deps pulled by tiago integration/macarons imports
+tabulate==0.10.0
+lmdb==2.2.0
+trimesh==4.12.2
+paramiko==3.5.1
