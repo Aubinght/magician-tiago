@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+"""
+room_scan_manual.py — Reconstruction 3D manuelle commandée par l'utilisateur.
+
+Ce script reproduit exactement la logique de reconstruction qu'utilise MAGICIAN
+(TSDFFusion, intrinsèques ROS, extrinsic RTAB-Map → TSDF) mais piloté à la main
+plutôt qu'automatiquement. Il sert à calibrer et valider la chaîne de perception
+avant le déploiement autonome.
+
+─────────────────────────────────────────────────────────────────────────
+USAGE
+─────────────────────────────────────────────────────────────────────────
+    python tiago_integration/room_scan_manual.py \\
+        [--room-x 6.0] [--room-z 4.0] [--room-y 3.0] \\
+        [--voxel 0.04] [--save-dir output_scan]
+
+─────────────────────────────────────────────────────────────────────────
+COMMANDES REPL
+─────────────────────────────────────────────────────────────────────────
+    capture                  — capture à la position courante et intègre
+    go <x> <y> [theta_deg]  — navigue vers (x, y, θ°) et capture automatiquement
+    save [fichier.ply]       — sauvegarde le nuage coloré final
+    view                     — ouvre la visu Open3D interactive
+    status                   — statistiques et qualité du dernier merge
+    help                     — cette aide
+    quit | exit              — quitter proprement
+
+─────────────────────────────────────────────────────────────────────────
+PIPELINE (identique à MAGICIAN)
+─────────────────────────────────────────────────────────────────────────
+    1. Capture RGB-D + pose TF      capture_rgbd_with_pose()
+    2. Lecture depth PNG uint16 mm → float32 m
+    3. Intrinsèques caméra via ROS CameraInfo
+    4. Intégration TSDF coloré      TSDFFusion.integrate()
+    5. Extraction nuage coloré      extract_colored_pcd()
+    6. Évaluation qualité merge     Δ voxels occupés + overlap estimé
+    7. Sauvegarde PLY coloré
+
+─────────────────────────────────────────────────────────────────────────
+RENDU COULEUR
+─────────────────────────────────────────────────────────────────────────
+TSDFFusion stocke RGB8 dans le volume TSDF (identique à ce que MAGICIAN
+utilisera en déploiement réel).  Les fichiers PLY sauvegardés sont colorés.
+
+─────────────────────────────────────────────────────────────────────────
+SORTIE
+─────────────────────────────────────────────────────────────────────────
+    <save-dir>/scan_0001.ply, scan_0002.ply … — état après chaque capture
+    <save-dir>/scan_final.ply                  — nuage final (commande save)
+    <save-dir>/scan_log.json                   — log des métriques
+"""
+
+from __future__ import annotations
+
+import sys
+import os
+import argparse
+import getpass
+import datetime
+import time
+import math
+import json
+
+import numpy as np
+import open3d as o3d
+import cv2
+
+# --- sys.path: script runnable depuis n'importe quel répertoire -----------
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.abspath(os.path.join(_HERE, ".."))
+sys.path.insert(0, _ROOT)
+sys.path.insert(0, os.path.join(_ROOT, "tiago_commandes"))
+
+from tiago_controller.client import TiagoClient
+from tiago_controller.perception.camera import CameraInterface
+from tiago_controller.perception.capture_pose import capture_rgbd_with_pose
+from magician_bridge import navigate_to
+from tiago_integration.tsdf_fusion import TSDFFusion
+from tiago_integration.rtabmap_pose import RtabmapPoseWrapper
+
+
+# ---------------------------------------------------------------------------
+# Constantes
+# ---------------------------------------------------------------------------
+
+DEPTH_SCALE = 1000.0     # Orbbec Astra S: valeurs uint16 PNG en mm
+
+# Valeurs de secours si la lecture ROS CameraInfo échoue
+XTION_DEFAULTS = {
+    "width": 640, "height": 480,
+    "fx": 570.3, "fy": 570.3,
+    "cx": 319.5, "cy": 239.5,
+}
+
+
+# ---------------------------------------------------------------------------
+# Intrinsèques caméra
+# ---------------------------------------------------------------------------
+
+def get_camera_intrinsics(
+    client: TiagoClient,
+    topic: str = "/xtion/depth_registered/camera_info",
+) -> dict:
+    """Récupère les intrinsèques caméra depuis ROS via SSH.
+
+    Retourne un dict {width, height, fx, fy, cx, cy}.
+    Se rabat sur XTION_DEFAULTS si le topic est inaccessible.
+    """
+    remote_code = f"""
+import json, rospy, sys
+from sensor_msgs.msg import CameraInfo
+try:
+    rospy.init_node('ssh_caminfo_scan', anonymous=True, disable_signals=True)
+    msg = rospy.wait_for_message('{topic}', CameraInfo, timeout=5.0)
+    print(json.dumps({{'width': msg.width, 'height': msg.height,
+                        'fx': msg.K[0], 'fy': msg.K[4],
+                        'cx': msg.K[2], 'cy': msg.K[5]}}))
+except Exception as e:
+    print(str(e), file=sys.stderr)
+    sys.exit(1)
+"""
+    try:
+        with client.sftp.file('/tmp/tiago_caminfo_scan.py', 'w') as f:
+            f.write(remote_code)
+        out, err = client.execute_command("python3 /tmp/tiago_caminfo_scan.py")
+        return json.loads(out.splitlines()[-1])
+    except Exception as exc:
+        print(f"[caminfo] Fallback aux valeurs Xtion par défaut ({exc!r})")
+        return XTION_DEFAULTS.copy()
+
+
+def intrinsics_to_o3d(info: dict) -> o3d.camera.PinholeCameraIntrinsic:
+    return o3d.camera.PinholeCameraIntrinsic(
+        width=int(info["width"]),
+        height=int(info["height"]),
+        fx=float(info["fx"]),
+        fy=float(info["fy"]),
+        cx=float(info["cx"]),
+        cy=float(info["cy"]),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Extraction colorée depuis TSDFFusion
+# ---------------------------------------------------------------------------
+
+def extract_colored_pcd(tsdf: TSDFFusion, weight_threshold: float = 1.0) -> o3d.geometry.PointCloud:
+    """Extrait le nuage de points coloré du volume TSDF.
+
+    Retourne un o3d.geometry.PointCloud avec .points et .colors remplis.
+    Fonctionne sur les deux chemins GPU (VoxelBlockGrid) et CPU (ScalableTSDFVolume).
+    """
+    if tsdf.use_gpu:
+        # Le VoxelBlockGrid stocke les couleurs comme attribut uint8 (R, G, B).
+        pcd_t = tsdf._vbg.extract_point_cloud(weight_threshold=weight_threshold)
+        pcd = pcd_t.to_legacy()   # o3d.geometry.PointCloud legacy avec couleurs
+    else:
+        # ScalableTSDFVolume avec TSDFVolumeColorType.RGB8 → couleurs incluses
+        pcd = tsdf._volume.extract_point_cloud()
+    return pcd
+
+
+# ---------------------------------------------------------------------------
+# Qualité du merge
+# ---------------------------------------------------------------------------
+
+def compute_merge_quality(n_before: int, n_after: int) -> dict:
+    """Calcule des métriques de qualité de fusion à partir du nombre de points.
+
+    Métriques retournées:
+        new_points   — points ajoutés lors de cette intégration
+        gain_pct     — % d'augmentation du nuage
+        overlap_rate — estimation de l'overlap avec la zone déjà reconstruite
+                       0.0 = zone entièrement nouvelle, 1.0 = aucun nouveau point
+    """
+    delta = n_after - n_before
+    if n_before == 0:
+        overlap = 0.0
+        gain_pct = 100.0
+    else:
+        overlap = max(0.0, min(1.0, 1.0 - delta / n_before))
+        gain_pct = 100.0 * delta / n_before
+    return {
+        "n_before": n_before,
+        "n_after": n_after,
+        "new_points": delta,
+        "gain_pct": gain_pct,
+        "overlap_rate": overlap,
+    }
+
+
+# ---------------------------------------------------------------------------
+# RoomScanner
+# ---------------------------------------------------------------------------
+
+class RoomScanner:
+    """Orchestre la boucle capture → TSDF → nuage coloré → sauvegarde."""
+
+    def __init__(
+        self,
+        client: TiagoClient,
+        tsdf: TSDFFusion,
+        cam_intrinsic: o3d.camera.PinholeCameraIntrinsic,
+        save_dir: str = "output_scan",
+    ) -> None:
+        self.client        = client
+        self.tsdf          = tsdf
+        self.cam_intrinsic = cam_intrinsic
+        self.save_dir      = save_dir
+        self.cam_ctrl      = CameraInterface(client)
+        self.n_captures    = 0
+        self.n_points_last = 0
+        self.history: list[dict] = []
+        os.makedirs(save_dir, exist_ok=True)
+
+    # ------------------------------------------------------------------
+    # Capture + intégration
+    # ------------------------------------------------------------------
+
+    def capture_and_integrate(self) -> dict | None:
+        """Capture RGB-D + pose à la position courante, intègre dans TSDF.
+
+        Retourne un dict de métriques (qualité du merge) ou None si échec.
+        """
+        print("[Scanner] Capture RGB-D + pose...")
+        data = capture_rgbd_with_pose(
+            self.cam_ctrl,
+            parent='map',
+            child='xtion_depth_optical_frame',
+        )
+        if data is None:
+            print("[Scanner] Capture échouée.")
+            return None
+
+        rgb_path   = data["rgb_path"]
+        depth_path = data["depth_path"]
+        trans      = data["translation"]
+        quat       = data["quaternion"]
+
+        # --- Lecture depth PNG (uint16 mm → float32 m) ---------------------
+        depth_raw = cv2.imread(depth_path, cv2.IMREAD_UNCHANGED)
+        if depth_raw is None:
+            print(f"[Scanner] Impossible de lire la depth : {depth_path}")
+            return None
+        if depth_raw.dtype != np.uint16:
+            print(f"[Scanner] Encodage depth inattendu ({depth_raw.dtype}) — "
+                  "attendu uint16 PNG Orbbec.")
+            return None
+        depth_m = depth_raw.astype(np.float32) / DEPTH_SCALE
+
+        # --- Lecture RGB (BGR → RGB uint8) ---------------------------------
+        bgr = cv2.imread(rgb_path)
+        if bgr is None:
+            print(f"[Scanner] Impossible de lire le RGB : {rgb_path}")
+            return None
+        color_np = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)   # (H, W, 3) uint8
+
+        # --- Pose TF → extrinsic world→camera ------------------------------
+        pose_wrapper = RtabmapPoseWrapper()
+        pose_wrapper.update_from_tf(trans, quat)
+        extrinsic = pose_wrapper.get_extrinsic()   # (4,4) float64
+
+        # --- Intégration TSDF ----------------------------------------------
+        n_before = self.n_points_last
+        self.tsdf.integrate(depth_m, color_np, self.cam_intrinsic, extrinsic)
+
+        # --- Extraction nuage coloré + métriques ---------------------------
+        pcd     = extract_colored_pcd(self.tsdf)
+        n_after = len(pcd.points)
+        quality = compute_merge_quality(n_before, n_after)
+
+        self.n_captures    += 1
+        self.n_points_last  = n_after
+
+        # --- Sauvegarde automatique de l'état courant ----------------------
+        auto_ply = os.path.join(self.save_dir, f"scan_{self.n_captures:04d}.ply")
+        o3d.io.write_point_cloud(auto_ply, pcd)
+
+        # --- Log JSON -------------------------------------------------------
+        entry = {
+            "capture_idx": self.n_captures,
+            "timestamp":   datetime.datetime.now().isoformat(),
+            "translation": list(trans),
+            "quaternion":  list(quat),
+            "rgb_path":    rgb_path,
+            "depth_path":  depth_path,
+            "ply_path":    auto_ply,
+            **quality,
+        }
+        self.history.append(entry)
+        self._save_log()
+
+        return entry
+
+    # ------------------------------------------------------------------
+    # Navigation + capture
+    # ------------------------------------------------------------------
+
+    def navigate_and_capture(
+        self, x: float, y: float, theta_deg: float = 0.0
+    ) -> bool:
+        """Navigue vers (x, y, theta_deg) puis capture."""
+        theta_rad = math.radians(theta_deg)
+        print(f"[Scanner] Navigation → x={x:.2f} m  y={y:.2f} m  θ={theta_deg:.1f}°")
+        ok = navigate_to(self.client, x, y, theta_rad)
+        if not ok:
+            print("[Scanner] Navigation échouée.")
+            return False
+        # Pause pour laisser le robot se stabiliser avant la capture
+        print("[Scanner] Arrivé. Stabilisation (1.5 s)...")
+        time.sleep(1.5)
+        result = self.capture_and_integrate()
+        return result is not None
+
+    # ------------------------------------------------------------------
+    # Sauvegarde / visualisation
+    # ------------------------------------------------------------------
+
+    def save_final_ply(self, path: str | None = None) -> str:
+        if path is None:
+            path = os.path.join(self.save_dir, "scan_final.ply")
+        pcd = extract_colored_pcd(self.tsdf)
+        o3d.io.write_point_cloud(path, pcd)
+        n = len(pcd.points)
+        print(f"  Sauvegardé : {path}  ({n:,} points)")
+        return path
+
+    def view(self) -> None:
+        pcd = extract_colored_pcd(self.tsdf)
+        if len(pcd.points) == 0:
+            print("  Nuage vide — rien à afficher.")
+            return
+        print("  Ouverture visualiseur Open3D (fermer la fenêtre pour reprendre)...")
+        o3d.visualization.draw_geometries(
+            [pcd],
+            window_name="TIAGo Room Scan",
+            point_show_normal=False,
+        )
+
+    def print_status(self) -> None:
+        print(f"\n  Captures effectuées : {self.n_captures}")
+        print(f"  Points dans le TSDF : {self.n_points_last:,}")
+        if self.history:
+            last = self.history[-1]
+            q = _overlap_label(last["overlap_rate"])
+            print(f"  Dernier merge :")
+            print(f"    Position caméra  : {_fmt_trans(last['translation'])}")
+            print(f"    Nouveaux points  : +{last['new_points']:,}  ({last['gain_pct']:+.1f}%)")
+            print(f"    Overlap rate     : {last['overlap_rate']*100:.1f}%  → {q}")
+            print(f"    PLY courant      : {last['ply_path']}")
+        print()
+
+    # ------------------------------------------------------------------
+    # Interne
+    # ------------------------------------------------------------------
+
+    def _save_log(self) -> None:
+        log_path = os.path.join(self.save_dir, "scan_log.json")
+        with open(log_path, "w") as f:
+            json.dump(self.history, f, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Helpers d'affichage
+# ---------------------------------------------------------------------------
+
+def _overlap_label(overlap: float) -> str:
+    if overlap > 0.7:
+        return "très bon (zone bien couverte, TSDF renforcé)"
+    if overlap > 0.4:
+        return "bon (extension + renforcement)"
+    return "faible (nouvelle zone — couverture étendue)"
+
+
+def _fmt_trans(t) -> str:
+    return f"({t[0]:.2f}, {t[1]:.2f}, {t[2]:.2f}) m"
+
+
+def _print_merge(result: dict) -> None:
+    delta   = result["new_points"]
+    overlap = result["overlap_rate"]
+    print(f"\n  Nuage mis à jour :")
+    print(f"    Points avant    : {result['n_before']:,}")
+    print(f"    Points après    : {result['n_after']:,}")
+    print(f"    Nouveaux        : +{delta:,}  ({result['gain_pct']:+.1f}%)")
+    print(f"    Overlap rate    : {overlap*100:.1f}%  → {_overlap_label(overlap)}")
+    print(f"    Enregistré      : {result['ply_path']}")
+    print()
+
+
+# ---------------------------------------------------------------------------
+# REPL
+# ---------------------------------------------------------------------------
+
+_HELP = """
+Commandes disponibles :
+  capture                  — capture à la position courante et intègre
+  go <x> <y> [theta_deg]  — navigue vers (x, y) avec orientation θ (défaut 0°), puis capture
+  save [fichier.ply]       — sauvegarde le nuage coloré final
+  view                     — ouvre la visu Open3D interactive
+  status                   — statistiques et qualité du dernier merge
+  help                     — cette aide
+  quit | exit              — quitter proprement
+
+Coordonnées x, y en mètres dans le frame ROS 'map'.
+theta_deg en degrés (0 = regarder vers +x ROS).
+"""
+
+
+def run_repl(scanner: RoomScanner) -> None:
+    print(_HELP)
+    print("  TIAGo connecté. Commencer par 'capture' ou 'go <x> <y>'.")
+    print()
+
+    while True:
+        try:
+            line = input("Scan> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+
+        parts = line.split()
+        if not parts:
+            continue
+        cmd = parts[0].lower()
+
+        if cmd in ("quit", "exit"):
+            break
+        elif cmd == "capture":
+            result = scanner.capture_and_integrate()
+            if result:
+                _print_merge(result)
+        elif cmd == "go":
+            if len(parts) < 3:
+                print("  Usage: go <x> <y> [theta_deg]")
+                continue
+            try:
+                x     = float(parts[1])
+                y     = float(parts[2])
+                theta = float(parts[3]) if len(parts) > 3 else 0.0
+            except ValueError:
+                print("  Valeurs invalides — x, y et theta doivent être des nombres.")
+                continue
+            scanner.navigate_and_capture(x, y, theta)
+            # Le résultat est déjà imprimé dans navigate_and_capture via capture_and_integrate
+            if scanner.history:
+                _print_merge(scanner.history[-1])
+        elif cmd == "save":
+            path = parts[1] if len(parts) > 1 else None
+            scanner.save_final_ply(path)
+        elif cmd == "view":
+            scanner.view()
+        elif cmd == "status":
+            scanner.print_status()
+        elif cmd == "help":
+            print(_HELP)
+        else:
+            print(f"  Commande inconnue : '{cmd}'. Tapez 'help'.")
+
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Reconstruction 3D manuelle d'une pièce avec TIAGo"
+    )
+    parser.add_argument("--host",      default="10.68.0.1",
+                        help="IP du robot (défaut: 10.68.0.1)")
+    parser.add_argument("--user",      default="pal",
+                        help="Utilisateur SSH (défaut: pal)")
+    parser.add_argument("--room-x",    type=float, default=6.0,
+                        help="Longueur de la pièce axe X_mag/ROS-y (m, défaut: 6)")
+    parser.add_argument("--room-z",    type=float, default=4.0,
+                        help="Largeur de la pièce axe Z_mag/ROS-x (m, défaut: 4)")
+    parser.add_argument("--room-y",    type=float, default=3.0,
+                        help="Hauteur de la pièce (m, défaut: 3)")
+    parser.add_argument("--voxel",     type=float, default=0.04,
+                        help="Taille de voxel TSDF en mètres (défaut: 0.04 = 4 cm)")
+    parser.add_argument("--depth-max", type=float, default=4.0,
+                        help="Profondeur max valide en mètres (défaut: 4.0)")
+    parser.add_argument("--save-dir",  default="output_scan",
+                        help="Dossier de sortie pour les PLY et logs")
+    args = parser.parse_args()
+
+    # --- Connexion SSH --------------------------------------------------------
+    password = None
+    pw_file = os.path.join(_ROOT, "tiago_commandes", "password.txt")
+    if os.path.exists(pw_file):
+        with open(pw_file) as f:
+            password = f.read().strip()
+    if not password:
+        password = getpass.getpass(f"Password for {args.user}@{args.host}: ")
+
+    client = TiagoClient(hostname=args.host, username=args.user, password=password)
+    if not client.connect():
+        sys.exit(1)
+
+    try:
+        # --- Intrinsèques caméra ------------------------------------------------
+        print("[Scanner] Récupération des intrinsèques caméra via ROS...")
+        cam_info = get_camera_intrinsics(client)
+        print(f"  {cam_info}")
+        cam_intrinsic = intrinsics_to_o3d(cam_info)
+
+        # --- TSDF ---------------------------------------------------------------
+        half_x = args.room_x / 2.0
+        half_z = args.room_z / 2.0
+        tsdf = TSDFFusion(
+            x_min=[-half_x, 0.0,         -half_z],
+            x_max=[ half_x, args.room_y,   half_z],
+            voxel_size=args.voxel,
+            depth_max=args.depth_max,
+        )
+        backend = "GPU (CUDA)" if tsdf.use_gpu else "CPU"
+        print(f"[Scanner] TSDF initialisé — voxel={args.voxel*100:.0f} cm  "
+              f"backend={backend}  profondeur_max={args.depth_max} m")
+        print(f"[Scanner] Fichiers sauvegardés dans : {os.path.abspath(args.save_dir)}")
+
+        # --- Lancement du REPL --------------------------------------------------
+        scanner = RoomScanner(
+            client=client,
+            tsdf=tsdf,
+            cam_intrinsic=cam_intrinsic,
+            save_dir=args.save_dir,
+        )
+
+        run_repl(scanner)
+
+        # --- Sauvegarde finale automatique --------------------------------------
+        if scanner.n_captures > 0:
+            final = scanner.save_final_ply()
+            print(f"\n[Scanner] Scan terminé — {scanner.n_captures} captures, "
+                  f"{scanner.n_points_last:,} points.")
+            print(f"[Scanner] PLY final : {final}")
+        else:
+            print("[Scanner] Aucune capture — rien à sauvegarder.")
+
+    finally:
+        client.disconnect()
+
+
+if __name__ == "__main__":
+    main()
