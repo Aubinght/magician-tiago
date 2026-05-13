@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""
+refusion_hires.py — Re-fusion TSDF haute résolution à partir d'un scan_log.json existant.
+
+Relit les images RGB-D brutes + poses enregistrées dans scan_log.json et relance
+une intégration TSDF à voxel plus fin (défaut 2 cm au lieu de 4 cm d'origine).
+Produit un nuage de points et un mesh Poisson sans toucher aux résultats existants.
+
+Usage:
+    python3 tools/refusion_hires.py \\
+        output_scan/13_05_20h40/scan_log.json
+
+Options:
+    --voxel FLOAT      Taille de voxel en mètres (défaut: 0.02 = 2 cm)
+    --depth INT        Profondeur Poisson pour le mesh (défaut: 10)
+    --no-mesh          Ne génère pas le mesh, seulement le nuage de points
+    --no-view          Ne lance pas la visualisation Open3D
+    --depth-max FLOAT  Profondeur max capteur en mètres (défaut: 4.0)
+"""
+
+import sys
+import json
+import argparse
+from pathlib import Path
+
+import numpy as np
+import cv2
+import open3d as o3d
+
+# Ajoute la racine du projet au path pour importer les modules existants
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_PROJECT_ROOT))
+
+from tiago_integration.tsdf_fusion import TSDFFusion
+from tiago_integration.rtabmap_pose import RtabmapPoseWrapper
+
+DEPTH_SCALE = 1000.0
+XTION = {"width": 640, "height": 480, "fx": 521.82, "fy": 521.83, "cx": 331.75, "cy": 236.73}
+
+
+def _make_intrinsic() -> o3d.camera.PinholeCameraIntrinsic:
+    return o3d.camera.PinholeCameraIntrinsic(
+        XTION["width"], XTION["height"],
+        XTION["fx"], XTION["fy"], XTION["cx"], XTION["cy"],
+    )
+
+
+def _transfer_colors(pcd: o3d.geometry.PointCloud, mesh: o3d.geometry.TriangleMesh) -> None:
+    tree = o3d.geometry.KDTreeFlann(pcd)
+    colors = np.asarray(pcd.colors)
+    vcolors = []
+    for v in np.asarray(mesh.vertices):
+        _, idx, _ = tree.search_knn_vector_3d(v, 1)
+        vcolors.append(colors[idx[0]])
+    mesh.vertex_colors = o3d.utility.Vector3dVector(np.array(vcolors))
+
+
+def refusion(log_path: Path, voxel: float, depth_max: float) -> o3d.geometry.PointCloud:
+    with open(log_path) as f:
+        log = json.load(f)
+
+    print(f"  {len(log)} frames dans le log — voxel={voxel*100:.0f} cm")
+
+    intrinsic = _make_intrinsic()
+    tsdf = TSDFFusion(
+        x_min=[-4.0, -3.0, -2.0],
+        x_max=[ 4.0,  4.0,  4.0],
+        voxel_size=voxel,
+        depth_max=depth_max,
+    )
+    backend = "GPU" if tsdf.use_gpu else "CPU"
+    print(f"  Backend : {backend}")
+
+    for i, entry in enumerate(log):
+        depth_path = _PROJECT_ROOT / entry["depth_path"]
+        rgb_path   = _PROJECT_ROOT / entry["rgb_path"]
+
+        depth_raw = cv2.imread(str(depth_path), cv2.IMREAD_UNCHANGED)
+        if depth_raw is None:
+            print(f"  [!] frame {i+1} — depth introuvable : {depth_path.name}")
+            continue
+        depth_m = depth_raw.astype(np.float32) / DEPTH_SCALE
+
+        bgr = cv2.imread(str(rgb_path))
+        if bgr is None:
+            print(f"  [!] frame {i+1} — RGB introuvable : {rgb_path.name}")
+            continue
+        color_np = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+
+        pose = RtabmapPoseWrapper()
+        pose.update_from_tf(entry["translation"], entry["quaternion"])
+        extrinsic = pose.get_extrinsic()
+
+        tsdf.integrate(depth_m, color_np, intrinsic, extrinsic)
+        print(f"  frame {i+1:02d}/{len(log)} intégrée", end="\r", flush=True)
+
+    print()
+
+    if tsdf.use_gpu:
+        pcd = tsdf._vbg.extract_point_cloud(weight_threshold=1.0).to_legacy()
+    else:
+        pcd = tsdf._volume.extract_point_cloud()
+
+    print(f"  Nuage extrait : {len(pcd.points):,} points")
+    return pcd
+
+
+def make_mesh(pcd: o3d.geometry.PointCloud, poisson_depth: int) -> o3d.geometry.TriangleMesh:
+    pcd_clean, _ = pcd.remove_statistical_outlier(nb_neighbors=20, std_ratio=2.0)
+    print(f"  Après nettoyage : {len(pcd_clean.points):,} points")
+
+    if not pcd_clean.has_normals():
+        pcd_clean.estimate_normals(
+            search_param=o3d.geometry.KDTreeSearchParamHybrid(radius=0.05, max_nn=30)
+        )
+        pcd_clean.orient_normals_consistent_tangent_plane(100)
+
+    print(f"  Reconstruction Poisson (depth={poisson_depth})...")
+    mesh, densities = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
+        pcd_clean, depth=poisson_depth, width=0, scale=1.1, linear_fit=False
+    )
+
+    density_arr = np.asarray(densities)
+    mesh.remove_vertices_by_mask(density_arr < np.quantile(density_arr, 0.05))
+    print(f"  Mesh : {len(mesh.vertices):,} sommets, {len(mesh.triangles):,} triangles")
+
+    if pcd.has_colors():
+        _transfer_colors(pcd_clean, mesh)
+    mesh.compute_vertex_normals()
+    return mesh
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("log", help="Chemin vers scan_log.json")
+    parser.add_argument("--voxel",     type=float, default=0.02, help="Taille voxel TSDF en m (défaut: 0.02)")
+    parser.add_argument("--depth",     type=int,   default=10,   help="Profondeur Poisson (défaut: 10)")
+    parser.add_argument("--depth-max", type=float, default=4.0,  help="Profondeur max capteur en m (défaut: 4.0)")
+    parser.add_argument("--no-mesh",   action="store_true",      help="Ne génère pas le mesh")
+    parser.add_argument("--no-view",   action="store_true",      help="Pas de visu Open3D")
+    args = parser.parse_args()
+
+    log_path = Path(args.log).resolve()
+    if not log_path.exists():
+        sys.exit(f"Fichier introuvable : {log_path}")
+
+    out_dir = log_path.parent
+    suffix = f"_v{int(args.voxel*100):02d}cm"
+
+    print(f"\n=== Re-fusion TSDF {args.voxel*100:.0f} cm ===")
+    pcd = refusion(log_path, voxel=args.voxel, depth_max=args.depth_max)
+
+    pcd_out = out_dir / f"scan_final_hires{suffix}.ply"
+    o3d.io.write_point_cloud(str(pcd_out), pcd)
+    print(f"  Nuage sauvegardé : {pcd_out.name}")
+
+    geom_to_show = [pcd]
+
+    if not args.no_mesh:
+        print(f"\n=== Mesh Poisson depth={args.depth} ===")
+        mesh = make_mesh(pcd, poisson_depth=args.depth)
+        mesh_out = out_dir / f"scan_final_hires{suffix}_mesh.ply"
+        o3d.io.write_triangle_mesh(str(mesh_out), mesh)
+        print(f"  Mesh sauvegardé  : {mesh_out.name}")
+        geom_to_show = [mesh]
+
+    if not args.no_view:
+        label = mesh_out.name if not args.no_mesh else pcd_out.name
+        print(f"\n  Ouverture visualiseur Open3D (fermer pour quitter)...")
+        kwargs = {"mesh_show_back_face": True} if not args.no_mesh else {}
+        o3d.visualization.draw_geometries(geom_to_show, window_name=label, **kwargs)
+
+
+if __name__ == "__main__":
+    main()
