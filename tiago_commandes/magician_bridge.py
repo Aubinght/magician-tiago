@@ -99,19 +99,19 @@ AXIS_CONVENTION: str = 'ZX'
 # Utilisée pour initialiser Y dans settings.json de la scène réelle.
 # TODO : mesurer via : rosrun tf tf_echo /map /xtion_depth_optical_frame
 #        (composante z quand le robot est sur sol plat, tête en position neutre)
-CAMERA_HEIGHT_M: float = 1.2
+CAMERA_HEIGHT_M: float = 1.1929
 
 # Offset (m) entre le centre de la base mobile et la caméra, exprimé dans
 # le repère local du robot (x = avant, y = gauche).
 # TODO : mesurer via : rosrun tf tf_echo /base_footprint /xtion_depth_optical_frame
 #        (composantes x et y de la translation)
-CAMERA_OFFSET_X_M: float = 0.0   # positif = caméra devant la base
-CAMERA_OFFSET_Y_M: float = 0.0   # positif = caméra à gauche de la base
+CAMERA_OFFSET_X_M: float = 0.1852   # positif = caméra devant la base
+CAMERA_OFFSET_Y_M: float = 0.1013   # positif = caméra à gauche de la base
 
 # Signe de head_2_joint : +1 si une valeur positive incline la tête vers le bas.
 # TODO : envoyer +0.3 rad via set_head_tilt et observer le mouvement de la tête.
 #        Si la tête monte → mettre HEAD_TILT_SIGN = -1.
-HEAD_TILT_SIGN: int = 1
+HEAD_TILT_SIGN: int = -1
 
 # Limites articulaires de la tête TIAGo (rad) — valeurs PAL Robotics standard
 HEAD_TILT_MIN_RAD: float = -0.98   # ≈ -56° (regard vers le haut)

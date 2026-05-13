@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Créé le** | 2026-05-08 |
-| **Dernière modification** | 2026-05-10 |
+| **Dernière modification** | 2026-05-13 |
 | **Auteur** | Aubin |
 
 ---
@@ -53,10 +53,10 @@ En simulation, MAGICIAN choisit une position de caméra, synthétise instantané
 
 | Maillon | Description | État |
 |---|---|---|
-| 1 | `navigate_to(x, y, theta) → bool` | À faire |
-| 2 | Conversion goal MAGICIAN → commande TIAGo | Architecture décidée — mesures robot en attente |
+| 1 | `navigate_to(x, y, theta) → bool` | **Implémenté** (`magician_bridge.py`) |
+| 2 | Conversion goal MAGICIAN → commande TIAGo | **Implémenté + calibré** (2026-05-13) |
 | 3 | Conversion depth PNG uint16 → format `.pt` MAGICIAN | **Implémenté** (`depth_conversion.py`) |
-| 4 | Remplacement de `camera.capture_image(mesh)` | À faire (dépend de 1, 2, 3) |
+| 4 | Remplacement de `camera.capture_image(mesh)` | À faire — prochain maillon |
 | 5 | Branchement TSDF → `fill_surface_scene` | **Implémenté** (`magician_planning_tiago.py`) |
 
 ---
@@ -124,14 +124,20 @@ head_pan  = 0.0                 # head_1_joint
 # y_ros -= sin(theta) * offset_x + cos(theta) * offset_y
 ```
 
-#### Mesures manquantes (nécessitent TIAGo)
+#### Constantes calibrées (2026-05-13 — `calibration_wizard.py`)
 
-| Mesure | Commande | Utilisation |
+| Constante | Valeur mesurée | Méthode |
 |---|---|---|
-| Calibration axe horizontal | Déplacer TIAGo +1 m en x ROS, lire X_cam RTAB-Map | Choisir entre les deux cas de formule ci-dessus |
-| Hauteur caméra | `tf echo /map /xtion_depth_optical_frame` (composante z) | Initialiser Y dans settings.json |
-| Offset caméra-base | `tf echo /base_footprint /xtion_depth_optical_frame` (x, y) | Corriger position base |
-| Signe head_2_joint | Envoyer +0.3 rad, observer si tête monte ou descend | Signe de la formule tilt |
+| `AXIS_CONVENTION` | `'ZX'` (confirmé) | Navigation +0.5 m, observation direction physique |
+| `CAMERA_HEIGHT_M` | 1.1929 m | TF `/base_footprint → /xtion_depth_optical_frame` (z) |
+| `CAMERA_OFFSET_X_M` | 0.1852 m | TF `/base_footprint → /xtion_depth_optical_frame` (x) |
+| `CAMERA_OFFSET_Y_M` | 0.1013 m | TF `/base_footprint → /xtion_depth_optical_frame` (y) |
+| `HEAD_TILT_SIGN` | `-1` | +0.3 rad → tête monte → signe inversé |
+
+**Relancer la calibration si** la configuration matérielle change ou en cas de doute :
+```bash
+python3 tiago_commandes/calibration_wizard.py
+```
 
 > Documentation complète des conventions dans [CONVENTIONS.md](CONVENTIONS.md).
 
@@ -235,9 +241,9 @@ Si MoveBase échoue (obstacle, timeout, goal inaccessible). **Décision retenue 
 
 `gt_scene.scene_coverage()` utilise un mesh GT inexistant en réel. **Décision retenue pour v1 :** désactiver cette métrique. Proxy optionnel : nombre de voxels TSDF occupés. Commentaire en place dans le code.
 
-### Colored ICP — statut incertain
+### Colored ICP — statut incertain (précision go_to à confirmer)
 
-Les expériences réelles (paires ~5 cm de déplacement RTAB-Map) ont produit des corrections ICP de ~13–15 cm avec fitness 0.18–0.34. Interprété initialement comme une divergence, mais cette conclusion suppose que `go_to` est précis à quelques cm près. **À vérifier :** mesurer la précision réelle de `go_to` (déplacement connu, comparer la pose réelle via TF). Si l'erreur est de l'ordre de 15 cm, la correction ICP est légitime.
+Les expériences réelles (paires ~5 cm de déplacement RTAB-Map) ont produit des corrections ICP de ~13–15 cm avec fitness 0.18–0.34. Interprété initialement comme une divergence. La calibration du 2026-05-13 n'a pas mesuré l'erreur go_to physique (étape optionnelle non effectuée). **Relancer `calibration_wizard.py` en incluant la mesure mètre-ruban** pour statuer définitivement.
 
 ---
 
@@ -245,21 +251,17 @@ Les expériences réelles (paires ~5 cm de déplacement RTAB-Map) ont produit de
 
 ```
 Fait :
-  3. depth_conversion.py — png_depth_to_pt()
-  5. magician_planning_tiago.py — tsdf → fill_surface_scene
+  1. navigate_to(x, y, theta) → bool       — magician_bridge.py
+  2. magician_goal_to_tiago(pose)            — magician_bridge.py + calibré 2026-05-13
+  3. depth_conversion.py                    — png_depth_to_pt()
+  5. magician_planning_tiago.py             — tsdf → fill_surface_scene
 
-En attente de TIAGo (mesures) :
-  2. Calibration axe horizontal, hauteur caméra, offset base, signe head_2_joint
-
-À écrire (sans TIAGo possible) :
-  1. navigate_to(x, y, theta) → bool  — wrapper MoveBase callable en Python
-  2. magician_goal_to_tiago(pose) → (x_ros, y_ros, theta, head_tilt)
-     skeleton complet, avec TODO pour les constantes mesurées
-
-À écrire (nécessite TIAGo + mesures) :
+Prochain maillon :
   4. Remplacement de camera.capture_image(mesh) par la séquence réelle
+     (navigate_to → capture_rgbd_with_pose → tsdf.integrate → depth_to_pt)
 
 Optionnel :
   6. Remplacer gt_scene coverage par une métrique proxy TSDF
   7. Remplacer line_segment_mesh_intersection par costmap/laser TIAGo
+  8. Mesurer précision réelle go_to (mètre ruban) pour statuer sur ICP
 ```

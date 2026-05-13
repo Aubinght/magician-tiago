@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Créé le** | 2026-05-08 |
-| **Dernière modification** | 2026-05-08 |
+| **Dernière modification** | 2026-05-13 |
 | **Auteur** | Aubin |
 
 ---
@@ -14,11 +14,12 @@
 |---|---|
 | Alignement des origines (Q1) | Décidé |
 | Facteur d'échelle et nature de V_cam (Q2) | Décidé |
-| Formule azimut → θ_base (Q3) | Décidé (dépend de la calibration Q1) |
-| Hauteur caméra (Q4) | À mesurer sur le robot |
-| Offset caméra-base (Q5) | À mesurer sur le robot |
+| Formule azimut → θ_base (Q3) | **Confirmé** — AXIS_CONVENTION = 'ZX' → `theta = deg2rad(azim_deg)` |
+| Hauteur caméra (Q4) | **Mesuré** — 1.1929 m (TF, 2026-05-13) |
+| Offset caméra-base (Q5) | **Mesuré** — x=0.1852 m, y=0.1013 m (TF, 2026-05-13) |
 | Décomposition base vs tête | Décidé (Option A, v1) |
-| Calibration axe horizontal MAGICIAN ↔ ROS | À mesurer sur le robot |
+| Calibration axe horizontal MAGICIAN ↔ ROS | **Confirmé** — 'ZX' (Z_mag→x_ROS, X_mag→y_ROS) |
+| Signe head_2_joint | **Mesuré** — HEAD_TILT_SIGN = -1 (2026-05-13) |
 
 ---
 
@@ -159,42 +160,19 @@ La formule azimut→theta et la formule de position sont **liées** : une seule 
 
 ---
 
-## Questions en suspens
+## Constantes calibrées (2026-05-13)
 
-### Calibration axe horizontal MAGICIAN ↔ ROS
+Toutes les mesures ont été effectuées sur le robot réel via `calibration_wizard.py`.
 
-**Question :** MAGICIAN x ↔ ROS x, ou MAGICIAN z ↔ ROS x ?
+| Constante | Valeur | Méthode |
+|---|---|---|
+| `AXIS_CONVENTION` | `'ZX'` | Navigation +0.5 m, observation direction physique |
+| `CAMERA_HEIGHT_M` | 1.1929 m | TF `/base_footprint → /xtion_depth_optical_frame` (z) |
+| `CAMERA_OFFSET_X_M` | 0.1852 m | TF `/base_footprint → /xtion_depth_optical_frame` (x) |
+| `CAMERA_OFFSET_Y_M` | 0.1013 m | TF `/base_footprint → /xtion_depth_optical_frame` (y) |
+| `HEAD_TILT_SIGN` | `-1` | +0.3 rad → tête monte → signe inversé |
 
-**Solution :** déplacer TIAGo de +1 m en x ROS (via `aller_a.py`), lire la pose caméra RTAB-Map, observer quel composant de la position MAGICIAN augmente. Mesure unique sur le robot réel, règle aussi la formule azimut→theta.
-
----
-
-### Q4 — Hauteur de la caméra au-dessus du sol
-
-**Question :** quelle est la hauteur exacte (en mètres) de `xtion_depth_optical_frame` au-dessus du sol quand TIAGo est sur surface plate, tête en position standard ? Cette valeur fixe le `Y` de départ dans l'espace MAGICIAN (`Y_init = hauteur × scene_scale_factor`).
-
-**Solution :** script dans le repo TIAGo Controller :
+**Recalibrer si** la configuration matérielle change :
+```bash
+python3 tiago_commandes/calibration_wizard.py
 ```
-tf echo /map /xtion_depth_optical_frame
-```
-Lire le composant z quand le robot est sur sol plat, tête en position neutre.
-
----
-
-### Q5 — Offset caméra-base dans le plan horizontal
-
-**Question :** de combien la caméra est-elle décalée par rapport au centre de la base (`base_footprint`) dans le plan (x, y) ? Cet offset est nécessaire pour que la base navigue vers la bonne position (X_base = X_cam − R(θ) × offset).
-
-**Solution :** script dans le repo TIAGo Controller :
-```
-tf echo /base_footprint /xtion_depth_optical_frame
-```
-Lire les composantes x et y.
-
----
-
-### Signe de `head_2_joint` pour l'élévation
-
-**Question :** élévation positive dans MAGICIAN (regard vers le haut) correspond-il à `head_2_joint` positif ou négatif ?
-
-**Solution :** commande manuelle sur le robot : envoyer `head_2_joint = +0.3 rad`, observer si la tête monte ou descend.
