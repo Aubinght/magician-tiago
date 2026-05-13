@@ -1,7 +1,7 @@
 import sys
 import os
 
-def goto_safe(client, x, y, theta_rad=0.0, safe_dist=0.3):
+def goto_safe(client, x, y, theta_rad=0.0, safe_dist=0.15):
     """
     Navigates to (x, y, theta) while continuously monitoring lasers and depth camera.
     Cancels the goal if any obstacle gets closer than safe_dist.
@@ -16,11 +16,19 @@ import rospy
 import actionlib
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
 from geometry_msgs.msg import Twist
+from rosgraph_msgs.msg import Log
 import numpy as np
 from sensor_msgs.msg import LaserScan, Image
 from cv_bridge import CvBridge
 
 rospy.init_node('ssh_goto_safe_node', anonymous=True, disable_signals=True)
+
+ros_logs = []
+def _rosout_cb(msg):
+    if msg.level >= 4:
+        lvl = {{4:'WARN', 8:'ERROR', 16:'FATAL'}}.get(msg.level, str(msg.level))
+        ros_logs.append(f"ROSLOG:{{lvl}}:[{{msg.name}}] {{msg.msg}}")
+rospy.Subscriber('/rosout_agg', Log, _rosout_cb)
 
 # Zero-velocity publisher for emergency stops
 cmd_pub = rospy.Publisher('/mobile_base_controller/cmd_vel', Twist, queue_size=1)
@@ -93,28 +101,42 @@ while not rospy.is_shutdown():
     if state in [actionlib.GoalStatus.SUCCEEDED, actionlib.GoalStatus.ABORTED, actionlib.GoalStatus.PREEMPTED]:
         break
         
-    current_min = min(min_dist_front, min_dist_rear, min_dist_head)
+    # Snapshot atomique pour éviter que les callbacks ne modifient les valeurs
+    # entre le calcul du min et l'identification du capteur déclencheur.
+    d_front, d_rear, d_head = min_dist_front, min_dist_rear, min_dist_head
+    current_min = min(d_front, d_rear, d_head)
     if current_min < {safe_dist}:
         # Emergency Stop Sequence
         ac.cancel_goal()
-        
+
         # Force stop by publishing 0 velocity repeatedly for a short time
         stop_msg = Twist()
         for _ in range(10):
             cmd_pub.publish(stop_msg)
             rospy.sleep(0.01)
-            
-        print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:{{current_min:.2f}}m")
+
+        if d_front == current_min:
+            trigger = 'front'
+        elif d_rear == current_min:
+            trigger = 'rear'
+        else:
+            trigger = 'head'
+        for _log in ros_logs:
+            print(_log)
+        print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:trigger={{trigger}}:front={{d_front:.3f}}:rear={{d_rear:.3f}}:head={{d_head:.3f}}:threshold={safe_dist:.3f}")
         aborted = True
         break
     rate.sleep()
 
 if not aborted:
     state = ac.get_state()
+    status_text = ac.get_goal_status_text()
+    for _log in ros_logs:
+        print(_log)
     if state == actionlib.GoalStatus.SUCCEEDED:
         print("NAVIGATE_RESULT:SUCCESS")
     else:
-        print(f"NAVIGATE_RESULT:FAILED:{{state}}")
+        print(f"NAVIGATE_RESULT:FAILED:{{state}}:{{status_text}}")
 """
     remote_tmp_path = "/tmp/tiago_goto_safe.py"
     try:
