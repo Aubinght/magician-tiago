@@ -17,13 +17,16 @@ USAGE
 ─────────────────────────────────────────────────────────────────────────
 COMMANDES REPL
 ─────────────────────────────────────────────────────────────────────────
-    capture                  — capture à la position courante et intègre
-    go <x> <y> [theta_deg]  — navigue vers (x, y, θ°) et capture automatiquement
-    save [fichier.ply]       — sauvegarde le nuage coloré final
-    view                     — ouvre la visu Open3D interactive
-    status                   — statistiques et qualité du dernier merge
-    help                     — cette aide
-    quit | exit              — quitter proprement
+    capture                           — capture à la position courante et intègre
+    go  <x> <y> [theta_deg]          — navigue vers (x, y, θ°) puis capture
+    gos <x> <y> [theta_deg] [dist_m] — idem go, avec détection de collision
+    pose <x> <y> [theta_deg]         — recale la position AMCL sur la carte (sans bouger)
+    where                             — affiche la position courante dans la carte
+    save [fichier.ply]                — sauvegarde le nuage coloré final
+    view                              — ouvre la visu Open3D interactive
+    status                            — statistiques et qualité du dernier merge
+    help                              — cette aide
+    quit | exit                       — quitter proprement
 
 ─────────────────────────────────────────────────────────────────────────
 PIPELINE (identique à MAGICIAN)
@@ -74,7 +77,8 @@ sys.path.insert(0, os.path.join(_ROOT, "tiago_commandes"))
 from tiago_controller.client import TiagoClient
 from tiago_controller.perception.camera import CameraInterface
 from tiago_controller.perception.capture_pose import capture_rgbd_with_pose
-from magician_bridge import navigate_to
+from tiago_controller.exploration.movement import MovementController
+from magician_bridge import navigate_to, set_head_tilt
 from tiago_integration.tsdf_fusion import TSDFFusion
 from tiago_integration.rtabmap_pose import RtabmapPoseWrapper
 
@@ -91,6 +95,41 @@ XTION_DEFAULTS = {
     "fx": 570.3, "fy": 570.3,
     "cx": 319.5, "cy": 239.5,
 }
+
+
+# ---------------------------------------------------------------------------
+# Pose courante
+# ---------------------------------------------------------------------------
+
+def get_current_pose(client: TiagoClient) -> dict | None:
+    """Lit la pose courante du robot dans le frame 'map' via TF (SSH).
+
+    Retourne un dict {x, y, yaw_deg} ou None si TF est inaccessible.
+    """
+    remote_code = """
+import json, rospy, tf, sys
+rospy.init_node('ssh_pose_scan', anonymous=True, disable_signals=True)
+l = tf.TransformListener()
+rospy.sleep(1.5)
+try:
+    t, r = l.lookupTransform('/map', '/base_footprint', rospy.Time(0))
+    euler = tf.transformations.euler_from_quaternion(r)
+    print(json.dumps({'x': round(t[0], 4), 'y': round(t[1], 4),
+                      'yaw_deg': round(math.degrees(euler[2]), 2)}))
+except Exception as e:
+    print(str(e), file=sys.stderr)
+    sys.exit(1)
+"""
+    # math doit être importé dans le script distant
+    remote_code = "import math\n" + remote_code
+    try:
+        with client.sftp.file('/tmp/tiago_pose_scan.py', 'w') as f:
+            f.write(remote_code)
+        out, err = client.execute_command("timeout 6 python3 /tmp/tiago_pose_scan.py")
+        return json.loads(out.splitlines()[-1])
+    except Exception as exc:
+        print(f"[pose] TF indisponible : {exc!r}")
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -208,6 +247,7 @@ class RoomScanner:
         self.cam_intrinsic = cam_intrinsic
         self.save_dir      = save_dir
         self.cam_ctrl      = CameraInterface(client)
+        self.movement      = MovementController(client)
         self.n_captures    = 0
         self.n_points_last = 0
         self.history: list[dict] = []
@@ -306,9 +346,38 @@ class RoomScanner:
         if not ok:
             print("[Scanner] Navigation échouée.")
             return False
-        # Pause pour laisser le robot se stabiliser avant la capture
-        print("[Scanner] Arrivé. Stabilisation (1.5 s)...")
-        time.sleep(1.5)
+        print("[Scanner] Arrivé. Remise tête en position neutre...")
+        time.sleep(0.3)
+        set_head_tilt(self.client, 0.0, 0.0)
+        result = self.capture_and_integrate()
+        return result is not None
+
+    def navigate_and_capture_safe(
+        self, x: float, y: float, theta_deg: float = 0.0, safe_dist: float = 0.3
+    ) -> bool:
+        """Navigue vers (x, y, theta_deg) avec détection de collision, puis capture.
+
+        Surveille en continu le laser avant, le laser arrière et la caméra de profondeur.
+        Annule le goal si un obstacle passe sous safe_dist (mètres) pendant le trajet.
+        """
+        theta_rad = math.radians(theta_deg)
+        print(
+            f"[Scanner] Navigation sûre → x={x:.2f} m  y={y:.2f} m  "
+            f"θ={theta_deg:.1f}°  safe_dist={safe_dist:.2f} m"
+        )
+        out = self.movement.goto_safe(x, y, theta_rad, safe_dist)
+        if not out:
+            print("[Scanner] Navigation échouée (pas de réponse du robot).")
+            return False
+        if "urgence" in out.lower():
+            print("[Scanner] Navigation annulée — obstacle détecté trop proche.")
+            return False
+        if "succes" not in out.lower():
+            print(f"[Scanner] Navigation non aboutie : {out.strip()}")
+            return False
+        print("[Scanner] Arrivé. Remise tête en position neutre...")
+        time.sleep(0.3)
+        set_head_tilt(self.client, 0.0, 0.0)
         result = self.capture_and_integrate()
         return result is not None
 
@@ -348,6 +417,19 @@ class RoomScanner:
             print(f"    Nouveaux points  : +{last['new_points']:,}  ({last['gain_pct']:+.1f}%)")
             print(f"    Overlap rate     : {last['overlap_rate']*100:.1f}%  → {q}")
             print(f"    PLY courant      : {last['ply_path']}")
+        print()
+
+    def print_pose(self) -> None:
+        """Affiche la position courante du robot dans le frame 'map'."""
+        print("[Scanner] Lecture de la pose (TF /map → /base_footprint)...")
+        pose = get_current_pose(self.client)
+        if pose is None:
+            print("  Position indisponible — vérifier que RTAB-Map / AMCL est actif.")
+            return
+        print(f"\n  Position dans 'map' :")
+        print(f"    x       = {pose['x']:.4f} m")
+        print(f"    y       = {pose['y']:.4f} m")
+        print(f"    yaw     = {pose['yaw_deg']:.2f}°")
         print()
 
     # ------------------------------------------------------------------
@@ -394,13 +476,17 @@ def _print_merge(result: dict) -> None:
 
 _HELP = """
 Commandes disponibles :
-  capture                  — capture à la position courante et intègre
-  go <x> <y> [theta_deg]  — navigue vers (x, y) avec orientation θ (défaut 0°), puis capture
-  save [fichier.ply]       — sauvegarde le nuage coloré final
-  view                     — ouvre la visu Open3D interactive
-  status                   — statistiques et qualité du dernier merge
-  help                     — cette aide
-  quit | exit              — quitter proprement
+  capture                           — capture à la position courante et intègre
+  go  <x> <y> [theta_deg]          — navigue vers (x, y, θ°) puis capture
+  gos <x> <y> [theta_deg] [dist_m] — idem go, avec détection de collision
+                                      (annule si obstacle < dist_m, défaut 0.3 m)
+  pose <x> <y> [theta_deg]         — recale la position AMCL sur la carte (sans bouger)
+  where                             — affiche la position courante dans la carte
+  save [fichier.ply]                — sauvegarde le nuage coloré final
+  view                              — ouvre la visu Open3D interactive
+  status                            — statistiques et qualité du dernier merge
+  help                              — cette aide
+  quit | exit                       — quitter proprement
 
 Coordonnées x, y en mètres dans le frame ROS 'map'.
 theta_deg en degrés (0 = regarder vers +x ROS).
@@ -442,9 +528,37 @@ def run_repl(scanner: RoomScanner) -> None:
                 print("  Valeurs invalides — x, y et theta doivent être des nombres.")
                 continue
             scanner.navigate_and_capture(x, y, theta)
-            # Le résultat est déjà imprimé dans navigate_and_capture via capture_and_integrate
             if scanner.history:
                 _print_merge(scanner.history[-1])
+        elif cmd == "gos":
+            if len(parts) < 3:
+                print("  Usage: gos <x> <y> [theta_deg] [safe_dist_m]")
+                continue
+            try:
+                x         = float(parts[1])
+                y         = float(parts[2])
+                theta     = float(parts[3]) if len(parts) > 3 else 0.0
+                safe_dist = float(parts[4]) if len(parts) > 4 else 0.3
+            except ValueError:
+                print("  Valeurs invalides — x, y, theta et safe_dist doivent être des nombres.")
+                continue
+            scanner.navigate_and_capture_safe(x, y, theta, safe_dist)
+            if scanner.history:
+                _print_merge(scanner.history[-1])
+        elif cmd == "where":
+            scanner.print_pose()
+        elif cmd == "pose":
+            if len(parts) < 3:
+                print("  Usage: pose <x> <y> [theta_deg]")
+                continue
+            try:
+                x     = float(parts[1])
+                y     = float(parts[2])
+                theta = float(parts[3]) if len(parts) > 3 else 0.0
+            except ValueError:
+                print("  Valeurs invalides — x, y et theta doivent être des nombres.")
+                continue
+            scanner.movement.set_pose(x, y, math.radians(theta))
         elif cmd == "save":
             path = parts[1] if len(parts) > 1 else None
             scanner.save_final_ply(path)

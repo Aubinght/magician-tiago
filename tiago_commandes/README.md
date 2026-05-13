@@ -48,3 +48,39 @@ python3 main.py
 - `snap_rgbd`:    Take RGB and Depth photos.
 - `forward [s]`:  Move forward for s seconds.
 - `turn [s]`:     Rotate for s seconds.
+- `m2_demo`:      Show MAGICIAN→TIAGo conversion table (Maillon 2).
+- `m2_goto X Y Z elev azim`: Execute a MAGICIAN goal on TIAGo.
+
+## Calibration
+
+The MAGICIAN–TIAGo bridge (`magician_bridge.py`) requires physical calibration of 5 constants
+(camera height, camera offsets, axis convention, head tilt sign).
+
+Run the interactive calibration wizard whenever TIAGo is accessible:
+
+```bash
+python3 tiago_commandes/calibration_wizard.py
+python3 tiago_commandes/calibration_wizard.py --host 10.68.0.1 --password <robot-password>
+```
+
+The wizard connects to the robot via SSH, runs TF queries automatically, commands the head,
+navigates 0.5 m, and patches `magician_bridge.py` with the measured values.
+
+**Re-run calibration if:**
+- Hardware configuration changed (head repositioned, URDF update)
+- Working in a different room (axis convention may differ)
+- Values in `magician_bridge.py` are suspect
+
+**Last calibration:** 2026-05-13
+| Constant | Value |
+|---|---|
+| AXIS_CONVENTION | 'ZX' (confirmed) |
+| CAMERA_HEIGHT_M | 1.1929 m |
+| CAMERA_OFFSET_X_M | 0.1852 m |
+| CAMERA_OFFSET_Y_M | 0.1013 m |
+| HEAD_TILT_SIGN | -1 |
+
+After calibration, regenerate the MAGICIAN scene settings:
+```bash
+python3 tiago_integration/room_settings_generator.py
+```
