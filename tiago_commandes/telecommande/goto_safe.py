@@ -5,7 +5,7 @@ def goto_safe(client, x, y, theta_rad=0.0, safe_dist=0.3):
     """
     Navigates to (x, y, theta) while continuously monitoring lasers and depth camera.
     Cancels the goal if any obstacle gets closer than safe_dist.
-    Includes filtering to avoid false positives and focus on the robot's path.
+    Forcefully stops the base with zero-velocity command to prevent skidding and localization drift.
     """
     import math
     q_z = math.sin(theta_rad / 2.0)
@@ -15,11 +15,15 @@ def goto_safe(client, x, y, theta_rad=0.0, safe_dist=0.3):
 import rospy
 import actionlib
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
+from geometry_msgs.msg import Twist
 import numpy as np
 from sensor_msgs.msg import LaserScan, Image
 from cv_bridge import CvBridge
 
 rospy.init_node('ssh_goto_safe_node', anonymous=True, disable_signals=True)
+
+# Zero-velocity publisher for emergency stops
+cmd_pub = rospy.Publisher('/mobile_base_controller/cmd_vel', Twist, queue_size=1)
 
 min_dist_front = 999.0
 min_dist_rear = 999.0
@@ -49,23 +53,19 @@ bridge = CvBridge()
 def head_cb(msg):
     global min_dist_head
     try:
-        if msg.encoding == '32FC1':
-            depth_img = bridge.imgmsg_to_cv2(msg, "32FC1")
-        elif msg.encoding == '16UC1':
-            depth_img = bridge.imgmsg_to_cv2(msg, "16UC1")
-            depth_img = depth_img.astype(np.float32) / 1000.0
-        else: return
-        
-        h, w = depth_img.shape
-        # Central ROI
-        roi = depth_img[int(h*0.2):int(h*0.8), int(w*0.2):int(w*0.8)]
-        valid = roi[np.isfinite(roi)]
-        valid = valid[valid > 0.1]
-        
-        if len(valid) > 100:
-            min_dist_head = float(np.percentile(valid, 1))
-        else:
-            min_dist_head = 999.0
+        if msg.encoding in ['32FC1', '16UC1']:
+            depth_img = bridge.imgmsg_to_cv2(msg, msg.encoding)
+            if msg.encoding == '16UC1':
+                depth_img = depth_img.astype(np.float32) / 1000.0
+            
+            h, w = depth_img.shape
+            roi = depth_img[int(h*0.2):int(h*0.8), int(w*0.2):int(w*0.8)]
+            valid = roi[np.isfinite(roi)]
+            valid = valid[valid > 0.1]
+            if len(valid) > 100:
+                min_dist_head = float(np.percentile(valid, 1))
+            else:
+                min_dist_head = 999.0
     except:
         pass
 
@@ -85,7 +85,7 @@ goal.target_pose.pose.orientation.z = {q_z}
 goal.target_pose.pose.orientation.w = {q_w}
 
 ac.send_goal(goal)
-rate = rospy.Rate(10)
+rate = rospy.Rate(20) # 20Hz for faster reaction
 aborted = False
 
 while not rospy.is_shutdown():
@@ -95,8 +95,16 @@ while not rospy.is_shutdown():
         
     current_min = min(min_dist_front, min_dist_rear, min_dist_head)
     if current_min < {safe_dist}:
-        print(f"URGENCE! Obstacle detecte a {{current_min:.2f}}m. Annulation.")
+        # Emergency Stop Sequence
         ac.cancel_goal()
+        
+        # Force stop by publishing 0 velocity repeatedly for a short time
+        stop_msg = Twist()
+        for _ in range(10):
+            cmd_pub.publish(stop_msg)
+            rospy.sleep(0.01)
+            
+        print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:{{current_min:.2f}}m")
         aborted = True
         break
     rate.sleep()
@@ -104,9 +112,9 @@ while not rospy.is_shutdown():
 if not aborted:
     state = ac.get_state()
     if state == actionlib.GoalStatus.SUCCEEDED:
-        print("Commande atteinte avec succes !")
+        print("NAVIGATE_RESULT:SUCCESS")
     else:
-        print(f"Deplacement termine (Status: {{state}}).")
+        print(f"NAVIGATE_RESULT:FAILED:{{state}}")
 """
     remote_tmp_path = "/tmp/tiago_goto_safe.py"
     try:
