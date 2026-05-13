@@ -411,7 +411,7 @@ class RoomScanner:
     # Capture + intégration
     # ------------------------------------------------------------------
 
-    def capture_and_integrate(self) -> dict | None:
+    def capture_and_integrate(self, command: str = "capture") -> dict | None:
         """Capture RGB-D + pose à la position courante, intègre dans TSDF.
 
         Retourne un dict de métriques (qualité du merge) ou None si échec.
@@ -492,6 +492,7 @@ class RoomScanner:
         # --- Log JSON -------------------------------------------------------
         entry = {
             "capture_idx": self.n_captures,
+            "command":     command,
             "timestamp":   datetime.datetime.now().isoformat(),
             "translation": list(trans),
             "quaternion":  list(quat),
@@ -512,23 +513,26 @@ class RoomScanner:
     # ------------------------------------------------------------------
 
     def navigate_and_capture(
-        self, x: float, y: float, theta_deg: float = 0.0
+        self, x: float, y: float, theta_deg: float = 0.0, head_tilt_deg: float = 0.0
     ) -> bool:
         """Navigue vers (x, y, theta_deg) puis capture."""
         theta_rad = math.radians(theta_deg)
-        print(f"[Scanner] Navigation → x={x:.2f} m  y={y:.2f} m  θ={theta_deg:.1f}°")
+        tilt_rad  = math.radians(head_tilt_deg)
+        print(f"[Scanner] Navigation → x={x:.2f} m  y={y:.2f} m  θ={theta_deg:.1f}°  "
+              f"tête={head_tilt_deg:.1f}°")
         ok = navigate_to(self.client, x, y, theta_rad)
         if not ok:
             print("[Scanner] Navigation échouée.")
             return False
-        print("[Scanner] Arrivé. Remise tête en position neutre...")
+        print(f"[Scanner] Arrivé. Inclinaison tête → {head_tilt_deg:.1f}°...")
         time.sleep(0.3)
-        set_head_tilt(self.client, 0.0, 0.0)
-        result = self.capture_and_integrate()
+        set_head_tilt(self.client, tilt_rad, 0.0)
+        result = self.capture_and_integrate(command="go")
         return result is not None
 
     def navigate_and_capture_safe(
-        self, x: float, y: float, theta_deg: float = 0.0, safe_dist: float = 0.15
+        self, x: float, y: float, theta_deg: float = 0.0,
+        safe_dist: float = 0.15, head_tilt_deg: float = 0.0
     ) -> bool:
         """Navigue vers (x, y, theta_deg) avec détection de collision, puis capture.
 
@@ -536,9 +540,10 @@ class RoomScanner:
         Annule le goal si un obstacle passe sous safe_dist (mètres) pendant le trajet.
         """
         theta_rad = math.radians(theta_deg)
+        tilt_rad  = math.radians(head_tilt_deg)
         print(
             f"[Scanner] Navigation sûre → x={x:.2f} m  y={y:.2f} m  "
-            f"θ={theta_deg:.1f}°  safe_dist={safe_dist:.2f} m"
+            f"θ={theta_deg:.1f}°  safe_dist={safe_dist:.2f} m  tête={head_tilt_deg:.1f}°"
         )
         out = goto_safe(self.client, x, y, theta_rad, safe_dist)
         if not out:
@@ -559,11 +564,11 @@ class RoomScanner:
             result_line = next((l for l in out.splitlines() if l.startswith("NAVIGATE_RESULT:")), out.strip())
             print(f"[Scanner] Navigation échouée : {result_line}")
             return False
-            
-        print("[Scanner] Remise tête en position neutre...")
+
+        print(f"[Scanner] Inclinaison tête → {head_tilt_deg:.1f}°...")
         time.sleep(0.3)
-        set_head_tilt(self.client, 0.0, 0.0)
-        result = self.capture_and_integrate()
+        set_head_tilt(self.client, tilt_rad, 0.0)
+        result = self.capture_and_integrate(command="gos")
         return result is not None
 
     # ------------------------------------------------------------------
@@ -717,23 +722,24 @@ def _print_merge(result: dict) -> None:
 
 _HELP = """
 Commandes disponibles :
-  capture                           — capture à la position courante et intègre
-  go  <x> <y> [theta_deg]          — navigue vers (x, y, θ°) puis capture
-  gos <x> <y> [theta_deg] [dist_m] — idem go, avec détection de collision
-                                      (annule si obstacle < dist_m, défaut 0.15 m)
-  pose <x> <y> [theta_deg]         — recale la position AMCL sur la carte (sans bouger)
-  where                             — affiche la position courante dans la carte
-  diag                              — diagnostic ROS : nœuds actifs + logs WARN/ERROR (3 s)
-  recover                           — réinitialise les contrôleurs moteurs (torso, arm…) sans redémarrer
-  icp [on|off]                      — active/désactive le raffinement Colored ICP entre captures
-  save [fichier.ply]                — sauvegarde le nuage coloré final
-  view                              — ouvre la visu Open3D interactive
-  status                            — statistiques et qualité du dernier merge
-  help                              — cette aide
-  quit | exit                       — quitter proprement
+  capture                                       — capture à la position courante et intègre
+  go  <x> <y> [theta_deg] [head_tilt_deg]      — navigue vers (x, y, θ°), incline la tête puis capture
+  gos <x> <y> [theta_deg] [dist_m] [tilt_deg]  — idem go, avec détection de collision
+                                                   (annule si obstacle < dist_m, défaut 0.15 m)
+  pose <x> <y> [theta_deg]                     — recale la position AMCL sur la carte (sans bouger)
+  where                                         — affiche la position courante dans la carte
+  diag                                          — diagnostic ROS : nœuds actifs + logs WARN/ERROR (3 s)
+  recover                                       — réinitialise les contrôleurs moteurs (torso, arm…) sans redémarrer
+  icp [on|off]                                  — active/désactive le raffinement Colored ICP entre captures
+  save [fichier.ply]                            — sauvegarde le nuage coloré final
+  view                                          — ouvre la visu Open3D interactive
+  status                                        — statistiques et qualité du dernier merge
+  help                                          — cette aide
+  quit | exit                                   — quitter proprement
 
 Coordonnées x, y en mètres dans le frame ROS 'map'.
 theta_deg en degrés (0 = regarder vers +x ROS).
+head_tilt_deg en degrés (0 = neutre, positif = vers le bas — défaut 0).
 """
 
 
@@ -762,31 +768,33 @@ def run_repl(scanner: RoomScanner) -> None:
                 _print_merge(result)
         elif cmd == "go":
             if len(parts) < 3:
-                print("  Usage: go <x> <y> [theta_deg]")
+                print("  Usage: go <x> <y> [theta_deg] [head_tilt_deg]")
                 continue
             try:
-                x     = float(parts[1])
-                y     = float(parts[2])
-                theta = float(parts[3]) if len(parts) > 3 else 0.0
+                x         = float(parts[1])
+                y         = float(parts[2])
+                theta     = float(parts[3]) if len(parts) > 3 else 0.0
+                head_tilt = float(parts[4]) if len(parts) > 4 else 0.0
             except ValueError:
-                print("  Valeurs invalides — x, y et theta doivent être des nombres.")
+                print("  Valeurs invalides — x, y, theta et head_tilt doivent être des nombres.")
                 continue
-            scanner.navigate_and_capture(x, y, theta)
+            scanner.navigate_and_capture(x, y, theta, head_tilt)
             if scanner.history:
                 _print_merge(scanner.history[-1])
         elif cmd == "gos":
             if len(parts) < 3:
-                print("  Usage: gos <x> <y> [theta_deg] [safe_dist_m]")
+                print("  Usage: gos <x> <y> [theta_deg] [safe_dist_m] [head_tilt_deg]")
                 continue
             try:
                 x         = float(parts[1])
                 y         = float(parts[2])
                 theta     = float(parts[3]) if len(parts) > 3 else 0.0
                 safe_dist = float(parts[4]) if len(parts) > 4 else 0.15
+                head_tilt = float(parts[5]) if len(parts) > 5 else 0.0
             except ValueError:
-                print("  Valeurs invalides — x, y, theta et safe_dist doivent être des nombres.")
+                print("  Valeurs invalides — x, y, theta, safe_dist et head_tilt doivent être des nombres.")
                 continue
-            scanner.navigate_and_capture_safe(x, y, theta, safe_dist)
+            scanner.navigate_and_capture_safe(x, y, theta, safe_dist, head_tilt)
             if scanner.history:
                 _print_merge(scanner.history[-1])
         elif cmd == "where":
