@@ -161,6 +161,66 @@ else:
 
 
 # ---------------------------------------------------------------------------
+# Récupération moteurs
+# ---------------------------------------------------------------------------
+
+def run_motor_recover(client: TiagoClient) -> None:
+    """Réinitialise les contrôleurs moteurs sans redémarrer le robot.
+
+    Séquence :
+      1. Arrêt puis redémarrage du torso_controller via controller_manager
+      2. Tentative d'appel des services de reset PAL (mm11, rtt_deployer)
+      3. Rapport des services de recovery disponibles
+    """
+    remote_script = r"""#!/bin/bash
+set -o pipefail
+# Source l'env ROS PAL (essaie les deux emplacements courants)
+for setup in /opt/pal/ferrum/setup.bash /opt/ros/melodic/setup.bash /opt/ros/noetic/setup.bash; do
+    [ -f "$setup" ] && source "$setup" && break
+done
+
+echo "=== Services reset disponibles ==="
+rosservice list 2>/dev/null | grep -iE 'reset|recover|clear_error|emergency|mm11' || echo "(aucun)"
+
+echo "=== Etat pal_navigation_sm ==="
+rosservice call /pal_navigation_sm/get_state 2>/dev/null || echo "(service indisponible)"
+
+echo "=== Stop torso_controller ==="
+rosservice call /controller_manager/switch_controller \
+  "{start_controllers: [], stop_controllers: ['torso_controller'], strictness: 1, start_asap: false, timeout: 0.0}" \
+  2>&1 | grep -E 'ok|error|True|False' || echo "(echec)"
+
+sleep 1
+
+echo "=== Start torso_controller ==="
+rosservice call /controller_manager/switch_controller \
+  "{start_controllers: ['torso_controller'], stop_controllers: [], strictness: 1, start_asap: false, timeout: 0.0}" \
+  2>&1 | grep -E 'ok|error|True|False' || echo "(echec)"
+
+echo "=== Tentative reset emergency ==="
+for srv in $(rosservice list 2>/dev/null | grep -iE 'emergency|clear|collision'); do
+    echo -n "  $srv → "
+    rosservice call "$srv" 2>&1 | head -1 || echo "(echec)"
+done
+
+echo "RECOVER_DONE"
+"""
+    try:
+        with client.sftp.file('/tmp/tiago_recover.sh', 'w') as f:
+            f.write(remote_script)
+        print("\n  Réinitialisation moteurs en cours...")
+        out, err = client.execute_command("bash /tmp/tiago_recover.sh 2>&1")
+        lines = [l.rstrip() for l in (out or "").splitlines()]
+        for line in lines:
+            print(f"  {line}")
+        if err and err.strip():
+            print(f"  stderr : {err.strip()[:300]}")
+    except Exception as exc:
+        print(f"  Erreur recover : {exc}")
+    print()
+
+
+# ---------------------------------------------------------------------------
 # Pose courante
 # ---------------------------------------------------------------------------
 
@@ -588,13 +648,16 @@ _SENSOR_FRAME_NOTE = {
 
 
 def _print_rosout_logs(out: str) -> None:
-    """Affiche les lignes ROSLOG: collectées pendant la navigation."""
-    lines = [l for l in out.splitlines() if l.startswith("ROSLOG:")]
-    if not lines:
+    """Affiche les lignes ROSLOG: (réseau) et FILELOG: (fichier) capturées pendant la navigation."""
+    net_lines  = [l[len("ROSLOG:"):]  for l in out.splitlines() if l.startswith("ROSLOG:")]
+    file_lines = [l[len("FILELOG:"):] for l in out.splitlines() if l.startswith("FILELOG:")]
+    if not net_lines and not file_lines:
         return
     print("[ROS] Logs capturés pendant la navigation :")
-    for line in lines:
-        print(f"  {line[len('ROSLOG:'):]}")
+    for line in net_lines:
+        print(f"  [réseau] {line}")
+    for line in file_lines:
+        print(f"  [fichier] {line}")
 
 
 def _log_obstacle_debug(out: str) -> None:
@@ -661,6 +724,7 @@ Commandes disponibles :
   pose <x> <y> [theta_deg]         — recale la position AMCL sur la carte (sans bouger)
   where                             — affiche la position courante dans la carte
   diag                              — diagnostic ROS : nœuds actifs + logs WARN/ERROR (3 s)
+  recover                           — réinitialise les contrôleurs moteurs (torso, arm…) sans redémarrer
   icp [on|off]                      — active/désactive le raffinement Colored ICP entre captures
   save [fichier.ply]                — sauvegarde le nuage coloré final
   view                              — ouvre la visu Open3D interactive
@@ -729,6 +793,8 @@ def run_repl(scanner: RoomScanner) -> None:
             scanner.print_pose()
         elif cmd == "diag":
             run_ros_diag(scanner.client)
+        elif cmd == "recover":
+            run_motor_recover(scanner.client)
         elif cmd == "icp":
             if len(parts) >= 2:
                 val = parts[1].lower()

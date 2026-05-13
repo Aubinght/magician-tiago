@@ -30,6 +30,18 @@ def _rosout_cb(msg):
         ros_logs.append(f"ROSLOG:{{lvl}}:[{{msg.name}}] {{msg.msg}}")
 rospy.Subscriber('/rosout_agg', Log, _rosout_cb)
 
+# Snapshot de la position courante dans le fichier log ROS
+import glob as _glob
+_log_offset = 0
+_log_path = None
+_candidates = _glob.glob(os.path.expanduser('~/.ros/log/latest/rosout.log'))
+if _candidates:
+    _log_path = _candidates[0]
+    try:
+        _log_offset = os.path.getsize(_log_path)
+    except OSError:
+        pass
+
 # Zero-velocity publisher for emergency stops
 cmd_pub = rospy.Publisher('/mobile_base_controller/cmd_vel', Twist, queue_size=1)
 
@@ -92,6 +104,20 @@ goal.target_pose.pose.position.y = {y}
 goal.target_pose.pose.orientation.z = {q_z}
 goal.target_pose.pose.orientation.w = {q_w}
 
+def _dump_file_logs():
+    if _log_path is None:
+        return
+    try:
+        with open(_log_path, 'rb') as _f:
+            _f.seek(_log_offset)
+            _new = _f.read().decode('utf-8', errors='replace')
+        for _line in _new.splitlines():
+            _l = _line.strip()
+            if _l and any(k in _l for k in ('WARN', 'ERROR', 'FATAL')):
+                print(f"FILELOG:{{_l}}")
+    except Exception as _e:
+        print(f"FILELOG_ERR:{{_e}}")
+
 ac.send_goal(goal)
 rate = rospy.Rate(20) # 20Hz for faster reaction
 aborted = False
@@ -125,16 +151,15 @@ while not rospy.is_shutdown():
             backoff_msg.linear.x = 0.1 # m/s
             direction = "avant"
             
-        print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:{{closest_sensor}}:{{current_min:.2f}}m. Recul de securite vers l'{{direction}}...")
-        
-        # Move for 0.8 seconds at 0.1 m/s = 8 cm
         for _ in range(16):
             cmd_pub.publish(backoff_msg)
             rospy.sleep(0.05)
-            
-        # 3. Final stop
         cmd_pub.publish(stop_msg)
-        
+
+        for _log in ros_logs:
+            print(_log)
+        _dump_file_logs()
+        print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:{{closest_sensor}}:{{current_min:.2f}}m. Recul de securite vers l'{{direction}}...")
         aborted = True
         break
     rate.sleep()
@@ -144,6 +169,7 @@ if not aborted:
     status_text = ac.get_goal_status_text()
     for _log in ros_logs:
         print(_log)
+    _dump_file_logs()
     if state == actionlib.GoalStatus.SUCCEEDED:
         print("NAVIGATE_RESULT:SUCCESS")
     else:
