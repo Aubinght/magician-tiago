@@ -5,6 +5,7 @@ def goto_safe(client, x, y, theta_rad=0.0, safe_dist=0.3):
     """
     Navigates to (x, y, theta) while continuously monitoring lasers and depth camera.
     Cancels the goal if any obstacle gets closer than safe_dist.
+    Includes filtering to avoid false positives and focus on the robot's path.
     """
     import math
     q_z = math.sin(theta_rad / 2.0)
@@ -24,27 +25,25 @@ min_dist_front = 999.0
 min_dist_rear = 999.0
 min_dist_head = 999.0
 
+def filter_laser(msg, angle_range_deg=60):
+    ranges = np.array(msg.ranges)
+    num_points = len(ranges)
+    mid = num_points // 2
+    half_width = int((angle_range_deg / 360.0) * num_points)
+    roi_ranges = ranges[mid - half_width : mid + half_width]
+    valid = roi_ranges[np.isfinite(roi_ranges)]
+    valid = valid[(valid > msg.range_min) & (valid < msg.range_max)]
+    if len(valid) > 10:
+        return float(np.percentile(valid, 1))
+    return 999.0
+
 def front_cb(msg):
     global min_dist_front
-    try:
-        ranges = np.array(msg.ranges)
-        valid = ranges[np.isfinite(ranges)]
-        valid = valid[(valid > msg.range_min) & (valid < msg.range_max)]
-        if len(valid) > 0:
-            min_dist_front = float(np.min(valid))
-    except:
-        pass
+    min_dist_front = filter_laser(msg)
 
 def rear_cb(msg):
     global min_dist_rear
-    try:
-        ranges = np.array(msg.ranges)
-        valid = ranges[np.isfinite(ranges)]
-        valid = valid[(valid > msg.range_min) & (valid < msg.range_max)]
-        if len(valid) > 0:
-            min_dist_rear = float(np.min(valid))
-    except:
-        pass
+    min_dist_rear = filter_laser(msg)
 
 bridge = CvBridge()
 def head_cb(msg):
@@ -55,12 +54,18 @@ def head_cb(msg):
         elif msg.encoding == '16UC1':
             depth_img = bridge.imgmsg_to_cv2(msg, "16UC1")
             depth_img = depth_img.astype(np.float32) / 1000.0
+        else: return
+        
+        h, w = depth_img.shape
+        # Central ROI
+        roi = depth_img[int(h*0.2):int(h*0.8), int(w*0.2):int(w*0.8)]
+        valid = roi[np.isfinite(roi)]
+        valid = valid[valid > 0.1]
+        
+        if len(valid) > 100:
+            min_dist_head = float(np.percentile(valid, 1))
         else:
-            return
-        valid = depth_img[np.isfinite(depth_img)]
-        valid = valid[valid > 0.0]
-        if len(valid) > 0:
-            min_dist_head = float(np.min(valid))
+            min_dist_head = 999.0
     except:
         pass
 
@@ -69,21 +74,17 @@ rospy.Subscriber('/scan_rear_raw', LaserScan, rear_cb)
 rospy.Subscriber('/xtion/depth_registered/image_raw', Image, head_cb)
 
 ac = actionlib.SimpleActionClient("move_base", MoveBaseAction)
-print("Attente du serveur de navigation (move_base)...")
 ac.wait_for_server()
 
 goal = MoveBaseGoal()
 goal.target_pose.header.frame_id = "map"
 goal.target_pose.header.stamp = rospy.Time.now()
-
 goal.target_pose.pose.position.x = {x}
 goal.target_pose.pose.position.y = {y}
 goal.target_pose.pose.orientation.z = {q_z}
 goal.target_pose.pose.orientation.w = {q_w}
 
-print(f"Objectif envoye: X={{goal.target_pose.pose.position.x}}, Y={{goal.target_pose.pose.position.y}}. Attente d'arrivee (safe_dist={safe_dist}m)...")
 ac.send_goal(goal)
-
 rate = rospy.Rate(10)
 aborted = False
 
@@ -94,11 +95,10 @@ while not rospy.is_shutdown():
         
     current_min = min(min_dist_front, min_dist_rear, min_dist_head)
     if current_min < {safe_dist}:
-        print(f"URGENCE! Obstacle detecte a {{current_min:.2f}}m. Annulation de l'objectif.")
+        print(f"URGENCE! Obstacle detecte a {{current_min:.2f}}m. Annulation.")
         ac.cancel_goal()
         aborted = True
         break
-        
     rate.sleep()
 
 if not aborted:
@@ -113,20 +113,6 @@ if not aborted:
         with client.sftp.file(remote_tmp_path, 'w') as f:
             f.write(remote_code)
         out, err = client.execute_command(f"python3 {remote_tmp_path}")
-        if err: print(f"Goto Safe Error: {err}")
         return out
     except Exception as e:
         print(f"Failed to goto_safe: {e}")
-
-if __name__ == "__main__":
-    from telecommande.utils import get_client_and_modules
-    client = get_client_and_modules()
-    try:
-        x = float(sys.argv[1]) if len(sys.argv) > 1 else 0.0
-        y = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
-        theta = float(sys.argv[3]) if len(sys.argv) > 3 else 0.0
-        dist = float(sys.argv[4]) if len(sys.argv) > 4 else 0.3
-        res = goto_safe(client, x, y, theta, dist)
-        if res: print(res.strip())
-    finally:
-        client.disconnect()
