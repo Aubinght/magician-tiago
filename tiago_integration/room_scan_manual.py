@@ -468,7 +468,7 @@ class RoomScanner:
         return result is not None
 
     def navigate_and_capture_safe(
-        self, x: float, y: float, theta_deg: float = 0.0, safe_dist: float = 0.3
+        self, x: float, y: float, theta_deg: float = 0.0, safe_dist: float = 0.15
     ) -> bool:
         """Navigue vers (x, y, theta_deg) avec détection de collision, puis capture.
 
@@ -484,16 +484,20 @@ class RoomScanner:
         if not out:
             print("[Scanner] Navigation échouée (pas de réponse du robot).")
             return False
-        
+
+        _print_rosout_logs(out)
+
         # On continue si succès OU si arrêt par obstacle (considéré comme arrivée partielle)
         if "NAVIGATE_RESULT:SUCCESS" in out or "STOPPED_BY_OBSTACLE" in out:
             if "STOPPED_BY_OBSTACLE" in out:
-                print(f"[Scanner] Navigation interrompue par sécurité : {out.strip()}")
+                print("[Scanner] Navigation interrompue par sécurité :")
+                _log_obstacle_debug(out)
                 print("[Scanner] Arrivée partielle. On procède quand même à la capture.")
             else:
                 print("[Scanner] Arrivé au but.")
         else:
-            print(f"[Scanner] Navigation échouée : {out.strip()}")
+            result_line = next((l for l in out.splitlines() if l.startswith("NAVIGATE_RESULT:")), out.strip())
+            print(f"[Scanner] Navigation échouée : {result_line}")
             return False
             
         print("[Scanner] Remise tête en position neutre...")
@@ -570,6 +574,56 @@ class RoomScanner:
 # Helpers d'affichage
 # ---------------------------------------------------------------------------
 
+_SENSOR_LABELS = {
+    'front': 'laser avant  (base du robot, arc ±30° devant)',
+    'rear':  'laser arrière (base du robot, arc ±30° derrière)',
+    'head':  'caméra xtion  (tête du robot, ~1.2 m de hauteur)',
+}
+
+_SENSOR_FRAME_NOTE = {
+    'front': 'distance mesurée depuis le capteur laser avant (bord avant de la base)',
+    'rear':  'distance mesurée depuis le capteur laser arrière (bord arrière de la base)',
+    'head':  'distance mesurée depuis le frame optique xtion (dans la tête, pas le centre de la base)',
+}
+
+
+def _print_rosout_logs(out: str) -> None:
+    """Affiche les lignes ROSLOG: collectées pendant la navigation."""
+    lines = [l for l in out.splitlines() if l.startswith("ROSLOG:")]
+    if not lines:
+        return
+    print("[ROS] Logs capturés pendant la navigation :")
+    for line in lines:
+        print(f"  {line[len('ROSLOG:'):]}")
+
+
+def _log_obstacle_debug(out: str) -> None:
+    """Parse et affiche les infos de debug de détection d'obstacle."""
+    import re
+    m = re.search(
+        r'STOPPED_BY_OBSTACLE:trigger=(\w+):front=([\d.]+):rear=([\d.]+):head=([\d.]+):threshold=([\d.]+)',
+        out,
+    )
+    if not m:
+        print(f"[Obstacle] {out.strip()}")
+        return
+    trigger   = m.group(1)
+    front     = float(m.group(2))
+    rear      = float(m.group(3))
+    head      = float(m.group(4))
+    threshold = float(m.group(5))
+
+    def _mark(sensor: str) -> str:
+        return " ← DÉCLENCHEUR" if sensor == trigger else ""
+
+    print(f"[Obstacle] Capteur déclencheur : {_SENSOR_LABELS.get(trigger, trigger)}")
+    print(f"[Obstacle]   → {_SENSOR_FRAME_NOTE.get(trigger, '')}")
+    print(f"[Obstacle] Distances au moment de l'arrêt (seuil = {threshold:.2f} m) :")
+    print(f"[Obstacle]   laser avant  : {front:.3f} m{_mark('front')}")
+    print(f"[Obstacle]   laser arrière: {rear:.3f} m{_mark('rear')}")
+    print(f"[Obstacle]   caméra tête  : {head:.3f} m{_mark('head')}")
+
+
 def _overlap_label(overlap: float) -> str:
     if overlap > 0.7:
         return "très bon (zone bien couverte, TSDF renforcé)"
@@ -603,7 +657,7 @@ Commandes disponibles :
   capture                           — capture à la position courante et intègre
   go  <x> <y> [theta_deg]          — navigue vers (x, y, θ°) puis capture
   gos <x> <y> [theta_deg] [dist_m] — idem go, avec détection de collision
-                                      (annule si obstacle < dist_m, défaut 0.3 m)
+                                      (annule si obstacle < dist_m, défaut 0.15 m)
   pose <x> <y> [theta_deg]         — recale la position AMCL sur la carte (sans bouger)
   where                             — affiche la position courante dans la carte
   diag                              — diagnostic ROS : nœuds actifs + logs WARN/ERROR (3 s)
@@ -664,7 +718,7 @@ def run_repl(scanner: RoomScanner) -> None:
                 x         = float(parts[1])
                 y         = float(parts[2])
                 theta     = float(parts[3]) if len(parts) > 3 else 0.0
-                safe_dist = float(parts[4]) if len(parts) > 4 else 0.3
+                safe_dist = float(parts[4]) if len(parts) > 4 else 0.15
             except ValueError:
                 print("  Valeurs invalides — x, y, theta et safe_dist doivent être des nombres.")
                 continue
