@@ -93,9 +93,12 @@ DEPTH_SCALE = 1000.0     # Orbbec Astra S: valeurs uint16 PNG en mm
 # Valeurs de secours si la lecture ROS CameraInfo échoue
 XTION_DEFAULTS = {
     "width": 640, "height": 480,
-    "fx": 570.3, "fy": 570.3,
-    "cx": 319.5, "cy": 239.5,
+    "fx": 521.82, "fy": 521.83,
+    "cx": 331.75, "cy": 236.73,
 }
+
+ICP_VOXEL_SIZE  = 0.02   # sous-échantillonnage Colored ICP (m)
+ICP_FITNESS_MIN = 0.30   # seuil fitness en dessous duquel la pose TF est conservée
 
 
 # ---------------------------------------------------------------------------
@@ -261,6 +264,57 @@ def compute_merge_quality(n_before: int, n_after: int) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# ICP helpers
+# ---------------------------------------------------------------------------
+
+def _build_pcd_cam(
+    depth_m: np.ndarray,
+    color_np: np.ndarray,
+    intrinsic: o3d.camera.PinholeCameraIntrinsic,
+) -> o3d.geometry.PointCloud:
+    """Back-project depth + RGB into a colored point cloud in camera frame."""
+    fx = intrinsic.intrinsic_matrix[0, 0]
+    fy = intrinsic.intrinsic_matrix[1, 1]
+    cx = intrinsic.intrinsic_matrix[0, 2]
+    cy = intrinsic.intrinsic_matrix[1, 2]
+    H, W = depth_m.shape
+    u, v  = np.meshgrid(np.arange(W), np.arange(H))
+    Z     = depth_m
+    valid = Z > 0
+    pts    = np.stack([(u - cx) * Z / fx, (v - cy) * Z / fy, Z], axis=2)[valid]
+    colors = color_np[valid].astype(np.float32) / 255.0
+    pcd = o3d.geometry.PointCloud()
+    pcd.points = o3d.utility.Vector3dVector(pts.astype(np.float32))
+    pcd.colors = o3d.utility.Vector3dVector(colors)
+    return pcd
+
+
+def _refine_pose_icp(
+    pcd_ref: o3d.geometry.PointCloud,
+    pcd_src: o3d.geometry.PointCloud,
+    init: np.ndarray,
+    voxel: float,
+) -> tuple[np.ndarray, float]:
+    """Affine init (T_ref_src) par Colored ICP. Retourne (T_refined, fitness)."""
+    ds_ref = pcd_ref.voxel_down_sample(voxel * 2)
+    ds_src = pcd_src.voxel_down_sample(voxel * 2)
+    kd = o3d.geometry.KDTreeSearchParamHybrid(radius=voxel * 6, max_nn=30)
+    ds_ref.estimate_normals(kd)
+    ds_src.estimate_normals(kd)
+    reg = o3d.pipelines.registration.registration_colored_icp(
+        source=ds_src,
+        target=ds_ref,
+        max_correspondence_distance=voxel * 10,
+        init=init,
+        estimation_method=o3d.pipelines.registration.TransformationEstimationForColoredICP(),
+        criteria=o3d.pipelines.registration.ICPConvergenceCriteria(
+            max_iteration=100, relative_fitness=1e-6, relative_rmse=1e-6,
+        ),
+    )
+    return reg.transformation, reg.fitness
+
+
+# ---------------------------------------------------------------------------
 # RoomScanner
 # ---------------------------------------------------------------------------
 
@@ -273,14 +327,20 @@ class RoomScanner:
         tsdf: TSDFFusion,
         cam_intrinsic: o3d.camera.PinholeCameraIntrinsic,
         save_dir: str = "output_scan",
+        use_icp: bool = False,
+        icp_fitness_min: float = ICP_FITNESS_MIN,
     ) -> None:
-        self.client        = client
-        self.tsdf          = tsdf
-        self.cam_intrinsic = cam_intrinsic
-        self.save_dir      = save_dir
-        self.n_captures    = 0
-        self.n_points_last = 0
+        self.client           = client
+        self.tsdf             = tsdf
+        self.cam_intrinsic    = cam_intrinsic
+        self.save_dir         = save_dir
+        self.use_icp          = use_icp
+        self.icp_fitness_min  = icp_fitness_min
+        self.n_captures       = 0
+        self.n_points_last    = 0
         self.history: list[dict] = []
+        self._last_pcd_cam:   o3d.geometry.PointCloud | None = None
+        self._last_extrinsic: np.ndarray | None              = None
         os.makedirs(save_dir, exist_ok=True)
 
     # ------------------------------------------------------------------
@@ -330,6 +390,25 @@ class RoomScanner:
         pose_wrapper.update_from_tf(trans, quat)
         extrinsic = pose_wrapper.get_extrinsic()   # (4,4) float64
 
+        # --- Raffinement Colored ICP (optionnel) ---------------------------
+        icp_fitness = None
+        if self.use_icp:
+            pcd_cam = _build_pcd_cam(depth_m, color_np, self.cam_intrinsic)
+            if self._last_pcd_cam is not None and self._last_extrinsic is not None:
+                T_init = self._last_extrinsic @ np.linalg.inv(extrinsic)
+                T_ref, fitness = _refine_pose_icp(
+                    self._last_pcd_cam, pcd_cam, T_init, ICP_VOXEL_SIZE
+                )
+                icp_fitness = round(float(fitness), 4)
+                if fitness >= self.icp_fitness_min:
+                    extrinsic = np.linalg.inv(T_ref) @ self._last_extrinsic
+                    print(f"[ICP] fitness={fitness:.3f} -- pose raffinee")
+                else:
+                    print(f"[ICP] fitness={fitness:.3f} -- pose TF conservee "
+                          f"(seuil {self.icp_fitness_min:.2f})")
+            self._last_pcd_cam   = pcd_cam
+            self._last_extrinsic = extrinsic
+
         # --- Intégration TSDF ----------------------------------------------
         n_before = self.n_points_last
         self.tsdf.integrate(depth_m, color_np, self.cam_intrinsic, extrinsic)
@@ -357,6 +436,8 @@ class RoomScanner:
             "ply_path":    auto_ply,
             **quality,
         }
+        if icp_fitness is not None:
+            entry["icp_fitness"] = icp_fitness
         self.history.append(entry)
         self._save_log()
 
@@ -439,6 +520,9 @@ class RoomScanner:
     def print_status(self) -> None:
         print(f"\n  Captures effectuées : {self.n_captures}")
         print(f"  Points dans le TSDF : {self.n_points_last:,}")
+        icp_mode = (f"actif (seuil fitness >= {self.icp_fitness_min:.2f})"
+                    if self.use_icp else "inactif")
+        print(f"  Mode ICP             : {icp_mode}")
         if self.history:
             last = self.history[-1]
             q = _overlap_label(last["overlap_rate"])
@@ -513,6 +597,7 @@ Commandes disponibles :
   pose <x> <y> [theta_deg]         — recale la position AMCL sur la carte (sans bouger)
   where                             — affiche la position courante dans la carte
   diag                              — diagnostic ROS : nœuds actifs + logs WARN/ERROR (3 s)
+  icp [on|off]                      — active/désactive le raffinement Colored ICP entre captures
   save [fichier.ply]                — sauvegarde le nuage coloré final
   view                              — ouvre la visu Open3D interactive
   status                            — statistiques et qualité du dernier merge
@@ -580,6 +665,22 @@ def run_repl(scanner: RoomScanner) -> None:
             scanner.print_pose()
         elif cmd == "diag":
             run_ros_diag(scanner.client)
+        elif cmd == "icp":
+            if len(parts) >= 2:
+                val = parts[1].lower()
+                if val in ("on", "1", "true"):
+                    scanner.use_icp = True
+                    scanner._last_pcd_cam    = None
+                    scanner._last_extrinsic  = None
+                    print(f"  ICP active (seuil fitness >= {scanner.icp_fitness_min:.2f})")
+                elif val in ("off", "0", "false"):
+                    scanner.use_icp = False
+                    print("  ICP desactive.")
+                else:
+                    print("  Usage: icp [on|off]")
+            else:
+                state = "actif" if scanner.use_icp else "inactif"
+                print(f"  ICP : {state}  (seuil={scanner.icp_fitness_min:.2f})")
         elif cmd == "pose":
             if len(parts) < 3:
                 print("  Usage: pose <x> <y> [theta_deg]")
@@ -606,6 +707,105 @@ def run_repl(scanner: RoomScanner) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Replay (offline reprocess d'un scan_log.json existant)
+# ---------------------------------------------------------------------------
+
+def _run_replay(args) -> None:
+    """Rejoue un scan_log.json existant sans connexion SSH.
+
+    Permet de comparer le même jeu de données avec/sans ICP en relançant
+    la fusion sur les fichiers depth+RGB déjà sauvegardés.
+    """
+    with open(args.replay) as f:
+        log: list[dict] = json.load(f)
+
+    print(f"[Replay] {len(log)} frames depuis {args.replay}")
+    cam_intrinsic = intrinsics_to_o3d(XTION_DEFAULTS)
+
+    half_x = args.room_x / 2.0
+    half_z = args.room_z / 2.0
+    tsdf = TSDFFusion(
+        x_min=[-half_x, 0.0,        -half_z],
+        x_max=[ half_x, args.room_y,  half_z],
+        voxel_size=args.voxel,
+        depth_max=args.depth_max,
+    )
+    backend = "GPU (CUDA)" if tsdf.use_gpu else "CPU"
+    mode_str = f"ICP (seuil={args.icp_min_fitness:.2f})" if args.icp else "sans ICP"
+    print(f"[Replay] Backend={backend}  mode={mode_str}  save-dir={args.save_dir}")
+    os.makedirs(args.save_dir, exist_ok=True)
+
+    _last_pcd_cam:   o3d.geometry.PointCloud | None = None
+    _last_extrinsic: np.ndarray | None              = None
+    history: list[dict] = []
+
+    for i, entry in enumerate(log):
+        depth_path = entry["depth_path"]
+        rgb_path   = entry["rgb_path"]
+        trans      = entry["translation"]
+        quat       = entry["quaternion"]
+
+        depth_raw = cv2.imread(depth_path, cv2.IMREAD_UNCHANGED)
+        if depth_raw is None:
+            print(f"[Replay] Skip frame {i+1} — depth introuvable : {depth_path}")
+            continue
+        depth_m  = depth_raw.astype(np.float32) / DEPTH_SCALE
+
+        bgr = cv2.imread(rgb_path)
+        if bgr is None:
+            print(f"[Replay] Skip frame {i+1} — RGB introuvable : {rgb_path}")
+            continue
+        color_np = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+
+        pose_wrapper = RtabmapPoseWrapper()
+        pose_wrapper.update_from_tf(trans, quat)
+        extrinsic = pose_wrapper.get_extrinsic()
+
+        icp_fitness = None
+        if args.icp:
+            pcd_cam = _build_pcd_cam(depth_m, color_np, cam_intrinsic)
+            if _last_pcd_cam is not None and _last_extrinsic is not None:
+                T_init = _last_extrinsic @ np.linalg.inv(extrinsic)
+                T_ref, fitness = _refine_pose_icp(
+                    _last_pcd_cam, pcd_cam, T_init, ICP_VOXEL_SIZE
+                )
+                icp_fitness = round(float(fitness), 4)
+                if fitness >= args.icp_min_fitness:
+                    extrinsic = np.linalg.inv(T_ref) @ _last_extrinsic
+                    print(f"  [ICP] frame {i+1}: fitness={fitness:.3f} -- raffinee")
+                else:
+                    print(f"  [ICP] frame {i+1}: fitness={fitness:.3f} -- TF conservee")
+            _last_pcd_cam   = pcd_cam
+            _last_extrinsic = extrinsic
+
+        tsdf.integrate(depth_m, color_np, cam_intrinsic, extrinsic)
+        pcd = extract_colored_pcd(tsdf)
+        n   = len(pcd.points)
+
+        auto_ply = os.path.join(args.save_dir, f"scan_{i+1:04d}.ply")
+        o3d.io.write_point_cloud(auto_ply, pcd)
+
+        new_entry = {**entry, "ply_path": auto_ply}
+        if icp_fitness is not None:
+            new_entry["icp_fitness"] = icp_fitness
+        history.append(new_entry)
+        print(f"[Replay] {i+1}/{len(log)} — {n:,} pts  ({auto_ply})")
+
+    # PLY final
+    final_ply = os.path.join(args.save_dir, "scan_final.ply")
+    pcd_final = extract_colored_pcd(tsdf)
+    o3d.io.write_point_cloud(final_ply, pcd_final)
+
+    log_path = os.path.join(args.save_dir, "scan_log.json")
+    with open(log_path, "w") as f:
+        json.dump(history, f, indent=2)
+
+    print(f"\n[Replay] Termine ({mode_str}) — {len(history)} frames, "
+          f"{len(pcd_final.points):,} pts.")
+    print(f"[Replay] PLY final : {final_ply}")
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -629,7 +829,18 @@ def main() -> None:
                         help="Profondeur max valide en mètres (défaut: 4.0)")
     parser.add_argument("--save-dir",  default="output_scan",
                         help="Dossier de sortie pour les PLY et logs")
+    parser.add_argument("--replay",    default=None,
+                        metavar="SCAN_LOG_JSON",
+                        help="Rejoue un scan_log.json existant sans connexion SSH")
+    parser.add_argument("--icp",             action="store_true",
+                        help="Activer le raffinement Colored ICP entre captures")
+    parser.add_argument("--icp-min-fitness", type=float, default=ICP_FITNESS_MIN,
+                        help=f"Seuil fitness ICP minimum (défaut: {ICP_FITNESS_MIN})")
     args = parser.parse_args()
+
+    if args.replay:
+        _run_replay(args)
+        return
 
     # --- Connexion SSH --------------------------------------------------------
     password = None
@@ -671,6 +882,8 @@ def main() -> None:
             tsdf=tsdf,
             cam_intrinsic=cam_intrinsic,
             save_dir=args.save_dir,
+            use_icp=args.icp,
+            icp_fitness_min=args.icp_min_fitness,
         )
 
         run_repl(scanner)

@@ -73,7 +73,7 @@ try:
     tf_buffer = tf2_ros.Buffer()
     tf_listener = tf2_ros.TransformListener(tf_buffer)
     try:
-        tf_msg = tf_buffer.lookup_transform('{parent}', '{child}', rospy.Time(0), rospy.Duration(3.0))
+        tf_msg = tf_buffer.lookup_transform('{parent}', '{child}', depth_msg.header.stamp, rospy.Duration(0.5))
         t = tf_msg.transform.translation
         q = tf_msg.transform.rotation
         pose = {{
