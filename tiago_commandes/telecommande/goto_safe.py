@@ -14,6 +14,8 @@ def goto_safe(client, x, y, theta_rad=0.0, safe_dist=0.15):
     q_w = math.cos(theta_rad / 2.0)
 
     remote_code = f"""
+import os
+import glob as _glob
 import rospy
 import actionlib
 import subprocess
@@ -26,13 +28,43 @@ from cv_bridge import CvBridge
 
 rospy.init_node('ssh_goto_safe_node', anonymous=True, disable_signals=True)
 
-# --- LOGGING ---
+# --- LOGGING réseau (/rosout_agg) ---
 ros_logs = []
 def _rosout_cb(msg):
-    if msg.level >= 4: # WARN or higher
+    if msg.level >= 4:
         lvl = {{4:'WARN', 8:'ERROR', 16:'FATAL'}}.get(msg.level, str(msg.level))
         ros_logs.append(f"ROSLOG:{{lvl}}:[{{msg.name}}] {{msg.msg}}")
 rospy.Subscriber('/rosout_agg', Log, _rosout_cb)
+
+# --- LOGGING fichier (~/.ros/log/latest/rosout.log) ---
+_log_path = None
+_log_offset = 0
+_candidates = _glob.glob(os.path.expanduser('~/.ros/log/latest/rosout.log'))
+if _candidates:
+    _log_path = _candidates[0]
+    try:
+        _log_offset = os.path.getsize(_log_path)
+    except OSError:
+        pass
+
+def _dump_file_logs():
+    if _log_path is None:
+        return
+    try:
+        with open(_log_path, 'rb') as _f:
+            _f.seek(_log_offset)
+            _new = _f.read().decode('utf-8', errors='replace')
+        for _line in _new.splitlines():
+            _l = _line.strip()
+            if _l and any(k in _l for k in ('WARN', 'ERROR', 'FATAL')):
+                print(f"FILELOG:{{_l}}")
+    except Exception as _e:
+        print(f"FILELOG_ERR:{{_e}}")
+
+def _flush_logs():
+    for _log in ros_logs:
+        print(_log)
+    _dump_file_logs()
 
 # --- SAFETY TOGGLE ---
 def set_pal_safety(enabled=True):
@@ -107,6 +139,34 @@ try:
     goal.target_pose.pose.orientation.z = {q_z}
     goal.target_pose.pose.orientation.w = {q_w}
 
+    # --- PRE-FLIGHT : vérifie que le planificateur global peut atteindre le goal ---
+    try:
+        import tf
+        from nav_msgs.srv import GetPlan, GetPlanRequest
+        from geometry_msgs.msg import PoseStamped
+        _listener = tf.TransformListener()
+        _listener.waitForTransform("map", "base_footprint", rospy.Time(0), rospy.Duration(2.0))
+        (_trans, _rot) = _listener.lookupTransform("map", "base_footprint", rospy.Time(0))
+        _start = PoseStamped()
+        _start.header.frame_id = "map"
+        _start.header.stamp = rospy.Time(0)
+        _start.pose.position.x = _trans[0]
+        _start.pose.position.y = _trans[1]
+        _start.pose.orientation.w = 1.0
+        _make_plan = rospy.ServiceProxy('/move_base/make_plan', GetPlan)
+        _req = GetPlanRequest(start=_start, goal=goal.target_pose, tolerance=0.1)
+        _resp = _make_plan(_req)
+        if not _resp.plan.poses:
+            _flush_logs()
+            print("NAVIGATE_RESULT:PREFLIGHT_FAIL:no_global_plan")
+            raise SystemExit(0)
+        else:
+            print(f"PREFLIGHT_OK:{{len(_resp.plan.poses)}}_waypoints")
+    except SystemExit:
+        raise
+    except Exception as _pf_err:
+        print(f"PREFLIGHT_SKIP:{{_pf_err}}")
+
     ac.send_goal(goal)
     rate = rospy.Rate(20)
     aborted = False
@@ -134,11 +194,12 @@ try:
                 backoff_msg.linear.x = 0.1
                 direction = "avant"
                 
-            print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:{{closest_sensor}}:{{current_min:.2f}}m")
             for _ in range(16):
                 cmd_pub.publish(backoff_msg)
                 rospy.sleep(0.05)
             cmd_pub.publish(stop_msg)
+            _flush_logs()
+            print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:trigger={{closest_sensor}}:front={{min_dist_front:.3f}}:rear={{min_dist_rear:.3f}}:head={{min_dist_head:.3f}}:threshold={safe_dist:.3f}")
             aborted = True
             break
         rate.sleep()
@@ -146,8 +207,7 @@ try:
     if not aborted:
         state = ac.get_state()
         status_text = ac.get_goal_status_text()
-        for log in ros_logs:
-            print(log)
+        _flush_logs()
         if state == actionlib.GoalStatus.SUCCEEDED:
             print("NAVIGATE_RESULT:SUCCESS")
         else:
