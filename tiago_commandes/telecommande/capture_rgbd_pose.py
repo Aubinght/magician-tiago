@@ -53,6 +53,10 @@ rospy.init_node('ssh_rgbd_pose_capture', anonymous=True, disable_signals=True)
 bridge = CvBridge()
 
 try:
+    tf_buffer = tf2_ros.Buffer(rospy.Duration(10.0))
+    tf_listener = tf2_ros.TransformListener(tf_buffer)
+    rospy.sleep(0.3)
+
     rgb_msg = rospy.wait_for_message('{rgb_topic}', Image, timeout=5.0)
     depth_msg = rospy.wait_for_message('{depth_topic}', Image, timeout=5.0)
 
@@ -70,17 +74,18 @@ try:
 
     cv2.imwrite('{remote_depth}', depth_img)
 
-    tf_buffer = tf2_ros.Buffer()
-    tf_listener = tf2_ros.TransformListener(tf_buffer)
     try:
-        tf_msg = tf_buffer.lookup_transform('{parent}', '{child}', depth_msg.header.stamp, rospy.Duration(0.5))
+        # Utilise le timestamp de l'image RGB pour synchroniser pose et image
+        tf_msg = tf_buffer.lookup_transform('{parent}', '{child}', rgb_msg.header.stamp, rospy.Duration(2.0))
         t = tf_msg.transform.translation
         q = tf_msg.transform.rotation
         pose = {{
             'translation': (float(t.x), float(t.y), float(t.z)),
             'quaternion': (float(q.x), float(q.y), float(q.z), float(q.w)),
         }}
-    except Exception:
+        print(f"TF_OK: {{t.x:.3f}} {{t.y:.3f}} {{t.z:.3f}}", file=sys.stderr)
+    except Exception as tf_err:
+        print(f"TF_FAIL: {{tf_err}}", file=sys.stderr)
         pose = {{
             'translation': (0.0, 0.0, 0.0),
             'quaternion': (0.0, 0.0, 0.0, 1.0),
@@ -98,11 +103,9 @@ except Exception as e:
             f.write(remote_code)
 
         out, err = client.execute_command(f"python3 {remote_script_path}")
-        if not out:
-            client.execute_command(f"test -f {remote_rgb} && echo ok")
-
-        if not out and err:
-            print(err)
+        if err and err.strip():
+            for line in err.strip().splitlines():
+                print(f"[capture] {line}")
 
         pose = json.loads(out.splitlines()[-1]) if out else {
             'translation': (0.0, 0.0, 0.0),
