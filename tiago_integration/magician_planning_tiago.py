@@ -9,6 +9,13 @@ Changes vs the original function in macarons/testers/magician_planning.py:
 
   2. (earlier) voxel_deduplicate replaces random sub-sampling in the fallback path.
 
+  3. (Maillon 4 — partial) When bridge is provided, navigation to the next pose is
+     executed via MagicianTiagoBridge.execute_goal(). update_camera() is called only
+     on success, so a failed navigation does not mark the pose as visited.
+     Capture (capture_rgbd_with_pose_fk → tsdf.integrate → png_depth_to_pt) is NOT YET
+     wired — process_current_frame() still reads simulation frames. Completing Maillon 4
+     requires moving the capture into this loop and replacing process_current_frame().
+
 Original function: compute_magician_trajectory
 This function:     compute_magician_trajectory_tiago
 """
@@ -38,6 +45,7 @@ def compute_magician_trajectory_tiago(
     test_resolution=0.05, use_perfect_depth_map=False,
     compute_collision=False,
     tsdf=None,
+    bridge=None,
 ):
     """
     Drop-in replacement for compute_magician_trajectory adapted for TIAGo.
@@ -53,10 +61,12 @@ def compute_magician_trajectory_tiago(
          a spatially uniform downsampling of the accumulated point cloud. This replaces
          the random sub-sampling that was the quality bottleneck in the original.
 
-    2. camera.capture_image(mesh) — Maillon 4, NOT YET REPLACED:
-       Still uses the simulation mesh renderer. For real TIAGo deployment this call
-       must be replaced by: navigate_to() → capture_rgbd_with_pose() →
-       tsdf.integrate() → png_depth_to_pt(). See TIAGO_INTEGRATION.md Maillon 4.
+    2. camera.capture_image(mesh) — Maillon 4, partially wired:
+       Navigation is now conditioned on bridge (see Args). Capture is NOT YET replaced —
+       process_current_frame() still reads simulation frames from disk. In real deployment
+       this will raise an error unless Maillon 4 capture is wired before calling this
+       function. Full Maillon 4: capture_rgbd_with_pose_fk() → tsdf.integrate() →
+       png_depth_to_pt(). See TIAGO_INTEGRATION.md Maillon 4.
 
     3. gt_scene.scene_coverage() — real deployment limitation:
        Uses a ground-truth mesh that does not exist in real deployment. This metric
@@ -64,8 +74,13 @@ def compute_magician_trajectory_tiago(
        See TIAGO_INTEGRATION.md section "Ce qui n'est pas encore assez précis".
 
     Args:
-        tsdf: TSDFFusion instance (optional). When provided, surface reconstruction
-              uses the TSDF volume instead of the accumulated point cloud.
+        tsdf:   TSDFFusion instance (optional). When provided, surface reconstruction
+                uses the TSDF volume instead of the accumulated point cloud.
+        bridge: MagicianTiagoBridge instance (optional). When provided, the function
+                navigates the real robot to each planned pose via execute_goal().
+                update_camera() is called only if navigation succeeds — a failed
+                navigation leaves the pose unmarked so MAGICIAN can retry it.
+                When None (default), simulation fallback is used (capture_image on mesh).
         All other arguments are identical to compute_magician_trajectory.
 
     Returns:
@@ -153,6 +168,10 @@ def compute_magician_trajectory_tiago(
                                progressive_fill=params.progressive_fill,
                                max_n_points_per_fill=params.max_points_per_progressive_fill)
 
+        # TODO Maillon 4: in real deployment (bridge is not None), process_current_frame()
+        # reads simulation frames and will fail. Replace with: capture_rgbd_with_pose_fk()
+        # → tsdf.integrate() → png_depth_to_pt() executed at the START of each iteration
+        # (i.e. after arriving at the current pose, before beam search for the next).
         frame_data = process_current_frame()
 
         # Update scene
@@ -418,21 +437,24 @@ def compute_magician_trajectory_tiago(
             break
 
         next_idx = best_trajectory[0]
+        next_pose, _ = camera.get_pose_from_idx(next_idx)
         print(f"move one step: pose_idx = {next_idx}")
 
-        # MAILLON 4 — NOT YET IMPLEMENTED FOR REAL DEPLOYMENT.
-        # In simulation: camera.capture_image(mesh) renders the mesh and saves a .pt frame.
-        # For TIAGo: replace this block with:
-        #   navigate_to(x_ros, y_ros, theta)       # Maillon 1
-        #   rgb, depth, pose = capture_rgbd_with_pose()
-        #   tsdf.integrate(depth, rgb, extrinsic)
-        #   png_depth_to_pt(depth_path, rgb_path, R, T, save_path, zfar)  # Maillon 3
-        # See TIAGO_INTEGRATION.md Maillon 4.
-        interpolation_step = 1
-        for i in range(camera.n_interpolation_steps):
-            camera.update_camera(next_idx, interpolation_step=interpolation_step)
-            camera.capture_image(mesh)
-            interpolation_step += 1
+        if bridge is not None:
+            # Real TIAGo deployment — Maillon 4 (navigation wired, capture TODO).
+            success = bridge.execute_goal(tuple(next_pose.cpu().numpy()))
+            if success:
+                camera.update_camera(next_idx)
+                # TODO Maillon 4: capture_rgbd_with_pose_fk() → tsdf.integrate() → png_depth_to_pt()
+            else:
+                print(f"[Maillon4] Navigation failed for pose {next_idx.tolist()} — not marked visited.")
+        else:
+            # Simulation fallback.
+            interpolation_step = 1
+            for i in range(camera.n_interpolation_steps):
+                camera.update_camera(next_idx, interpolation_step=interpolation_step)
+                camera.capture_image(mesh)
+                interpolation_step += 1
 
         pose_i += 1
 
