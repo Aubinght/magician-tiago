@@ -5,7 +5,7 @@ def goto_safe(client, x, y, theta_rad=0.0, safe_dist=0.3):
     """
     Navigates to (x, y, theta) while continuously monitoring lasers and depth camera.
     Cancels the goal if any obstacle gets closer than safe_dist.
-    Forcefully stops the base with zero-velocity command to prevent skidding and localization drift.
+    Forcefully stops the base and performs a small "back off" movement to clear the obstacle.
     """
     import math
     q_z = math.sin(theta_rad / 2.0)
@@ -93,18 +93,40 @@ while not rospy.is_shutdown():
     if state in [actionlib.GoalStatus.SUCCEEDED, actionlib.GoalStatus.ABORTED, actionlib.GoalStatus.PREEMPTED]:
         break
         
-    current_min = min(min_dist_front, min_dist_rear, min_dist_head)
+    # Check for collisions
+    # Identify which sensor is closest
+    dists = [('front', min_dist_front), ('rear', min_dist_rear), ('head', min_dist_head)]
+    closest_sensor, current_min = min(dists, key=lambda x: x[1])
+
     if current_min < {safe_dist}:
-        # Emergency Stop Sequence
+        # 1. Immediate stop
         ac.cancel_goal()
-        
-        # Force stop by publishing 0 velocity repeatedly for a short time
         stop_msg = Twist()
-        for _ in range(10):
+        for _ in range(5):
             cmd_pub.publish(stop_msg)
             rospy.sleep(0.01)
             
-        print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:{{current_min:.2f}}m")
+        # 2. Back off movement (approx 5-10cm)
+        # If obstacle is in front (front/head), move backward (vx < 0)
+        # If obstacle is in rear, move forward (vx > 0)
+        backoff_msg = Twist()
+        if closest_sensor in ['front', 'head']:
+            backoff_msg.linear.x = -0.1 # m/s
+            direction = "arriere"
+        else:
+            backoff_msg.linear.x = 0.1 # m/s
+            direction = "avant"
+            
+        print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:{{closest_sensor}}:{{current_min:.2f}}m. Recul de securite vers l'{{direction}}...")
+        
+        # Move for 0.8 seconds at 0.1 m/s = 8 cm
+        for _ in range(16):
+            cmd_pub.publish(backoff_msg)
+            rospy.sleep(0.05)
+            
+        # 3. Final stop
+        cmd_pub.publish(stop_msg)
+        
         aborted = True
         break
     rate.sleep()
