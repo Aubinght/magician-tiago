@@ -1,5 +1,5 @@
 from telecommande.client import TiagoClient
-from telecommande.capture_rgbd_pose import capture_rgbd_with_pose
+from telecommande.capture_rgbd_pose import capture_rgbd_with_pose_fk
 from telecommande.capture_rgbd import capture_rgbd
 from telecommande.explorer import run_routine
 from telecommande.goto_safe import goto_safe
@@ -51,8 +51,7 @@ def main():
                 elif action == 'snap_rgbd':
                     capture_rgbd(client, "snapshot")
                 elif action == 'snap_rgbd_pose':
-                    # Capture rgbd and pose together (best-effort sync)
-                    pose_info = capture_rgbd_with_pose(client, parent='map', child='xtion_depth_optical_frame')
+                    pose_info = capture_rgbd_with_pose_fk(client)
                     if pose_info:
                         print(pose_info)
                     else:

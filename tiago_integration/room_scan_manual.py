@@ -3,7 +3,7 @@
 room_scan_manual.py — Reconstruction 3D manuelle commandée par l'utilisateur.
 
 Ce script reproduit exactement la logique de reconstruction qu'utilise MAGICIAN
-(TSDFFusion, intrinsèques ROS, extrinsic RTAB-Map → TSDF) mais piloté à la main
+(TSDFFusion, intrinsèques ROS, pose FK map→base @ base→cam → TSDF) mais piloté à la main
 plutôt qu'automatiquement. Il sert à calibrer et valider la chaîne de perception
 avant le déploiement autonome.
 
@@ -31,7 +31,7 @@ COMMANDES REPL
 ─────────────────────────────────────────────────────────────────────────
 PIPELINE (identique à MAGICIAN)
 ─────────────────────────────────────────────────────────────────────────
-    1. Capture RGB-D + pose TF      capture_rgbd_with_pose()
+    1. Capture RGB-D + pose TF      capture_rgbd_with_pose_fk()
     2. Lecture depth PNG uint16 mm → float32 m
     3. Intrinsèques caméra via ROS CameraInfo
     4. Intégration TSDF coloré      TSDFFusion.integrate()
@@ -75,7 +75,7 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "tiago_commandes"))
 
 from telecommande.client import TiagoClient
-from telecommande.capture_rgbd_pose import capture_rgbd_with_pose
+from telecommande.capture_rgbd_pose import capture_rgbd_with_pose_fk
 from telecommande.goto_safe import goto_safe
 from telecommande.set_pose import set_pose
 from telecommande.get_current_pose import get_current_pose
@@ -411,16 +411,26 @@ class RoomScanner:
     # Capture + intégration
     # ------------------------------------------------------------------
 
-    def capture_and_integrate(self, command: str = "capture") -> dict | None:
+    def capture_and_integrate(
+        self,
+        command: str = "capture",
+        commanded_head_tilt_rad: float | None = None,
+    ) -> dict | None:
         """Capture RGB-D + pose à la position courante, intègre dans TSDF.
+
+        commanded_head_tilt_rad: si fourni, attend que la tête soit stable à cet
+            angle avant de déclencher la capture (évite les poses aberrantes dues
+            au head manager PAL).  None = pas d'attente (ex: capture manuelle REPL).
 
         Retourne un dict de métriques (qualité du merge) ou None si échec.
         """
-        print("[Scanner] Capture RGB-D + pose...")
-        data = capture_rgbd_with_pose(
+        print("[Scanner] Capture RGB-D + pose (FK)...")
+        data = capture_rgbd_with_pose_fk(
             self.client,
-            parent='map',
-            child='xtion_depth_optical_frame',
+            head_tilt_rad=commanded_head_tilt_rad,
+            parent_map='map',
+            parent_base='base_footprint',
+            child_cam='xtion_depth_optical_frame',
         )
         if data is None:
             print("[Scanner] Capture échouée.")
@@ -430,6 +440,8 @@ class RoomScanner:
         depth_path = data["depth_path"]
         trans      = data["translation"]
         quat       = data["quaternion"]
+        head_joints = data.get("head_joints", {"head_1": None, "head_2": None})
+        pose_source = data.get("pose_source", "unknown")
 
         # --- Lecture depth PNG (uint16 mm → float32 m) ---------------------
         depth_raw = cv2.imread(depth_path, cv2.IMREAD_UNCHANGED)
@@ -491,14 +503,17 @@ class RoomScanner:
 
         # --- Log JSON -------------------------------------------------------
         entry = {
-            "capture_idx": self.n_captures,
-            "command":     command,
-            "timestamp":   datetime.datetime.now().isoformat(),
-            "translation": list(trans),
-            "quaternion":  list(quat),
-            "rgb_path":    rgb_path,
-            "depth_path":  depth_path,
-            "ply_path":    auto_ply,
+            "capture_idx":  self.n_captures,
+            "command":      command,
+            "timestamp":    datetime.datetime.now().isoformat(),
+            "translation":  list(trans),
+            "quaternion":   list(quat),
+            "pose_source":  pose_source,
+            "head_joints":  head_joints,
+            "commanded_tilt_rad": commanded_head_tilt_rad,
+            "rgb_path":     rgb_path,
+            "depth_path":   depth_path,
+            "ply_path":     auto_ply,
             **quality,
         }
         if icp_fitness is not None:
@@ -527,7 +542,7 @@ class RoomScanner:
         print(f"[Scanner] Arrivé. Inclinaison tête → {head_tilt_deg:.1f}°...")
         time.sleep(0.3)
         set_head_tilt(self.client, tilt_rad, 0.0)
-        result = self.capture_and_integrate(command="go")
+        result = self.capture_and_integrate(command="go", commanded_head_tilt_rad=tilt_rad)
         return result is not None
 
     def navigate_and_capture_safe(
@@ -568,7 +583,7 @@ class RoomScanner:
         print(f"[Scanner] Inclinaison tête → {head_tilt_deg:.1f}°...")
         time.sleep(0.3)
         set_head_tilt(self.client, tilt_rad, 0.0)
-        result = self.capture_and_integrate(command="gos")
+        result = self.capture_and_integrate(command="gos", commanded_head_tilt_rad=tilt_rad)
         return result is not None
 
     # ------------------------------------------------------------------

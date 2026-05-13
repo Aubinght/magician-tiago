@@ -460,7 +460,7 @@ class MagicianTiagoBridge:
             ok = bridge.execute_goal(pose)
             if not ok:
                 continue  # essayer le goal suivant dans la liste beam search
-            rgb, depth, tf_pose = capture_rgbd_with_pose(...)
+            rgb, depth, tf_pose = capture_rgbd_with_pose_fk(...)
             tsdf.integrate(...)
     """
 
