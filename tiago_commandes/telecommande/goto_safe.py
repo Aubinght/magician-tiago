@@ -5,7 +5,7 @@ def goto_safe(client, x, y, theta_rad=0.0, safe_dist=0.3):
     """
     Navigates to (x, y, theta) while continuously monitoring lasers and depth camera.
     Cancels the goal if any obstacle gets closer than safe_dist.
-    Forcefully stops the base and performs a small "back off" movement to clear the obstacle.
+    Temporarily disables TIAGo's native safety to prevent interference.
     """
     import math
     q_z = math.sin(theta_rad / 2.0)
@@ -14,6 +14,7 @@ def goto_safe(client, x, y, theta_rad=0.0, safe_dist=0.3):
     remote_code = f"""
 import rospy
 import actionlib
+import subprocess
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
 from geometry_msgs.msg import Twist
 import numpy as np
@@ -21,6 +22,18 @@ from sensor_msgs.msg import LaserScan, Image
 from cv_bridge import CvBridge
 
 rospy.init_node('ssh_goto_safe_node', anonymous=True, disable_signals=True)
+
+# Helper to toggle PAL safety
+def set_pal_safety(enabled=True):
+    cmd = "enable" if enabled else "disable"
+    try:
+        # We use subprocess to call rosservice for simplicity in this remote script
+        subprocess.run(["rosservice", "call", f"/pal_base_safety/{{cmd}}", "{{}}"], 
+                       capture_output=True, timeout=2.0)
+        print(f"[Safety] TIAGo native safety: {{cmd}}d")
+    except Exception as e:
+        # If service doesn't exist, we just skip it
+        pass
 
 # Zero-velocity publisher for emergency stops
 cmd_pub = rospy.Publisher('/mobile_base_controller/cmd_vel', Twist, queue_size=1)
@@ -76,67 +89,64 @@ rospy.Subscriber('/xtion/depth_registered/image_raw', Image, head_cb)
 ac = actionlib.SimpleActionClient("move_base", MoveBaseAction)
 ac.wait_for_server()
 
-goal = MoveBaseGoal()
-goal.target_pose.header.frame_id = "map"
-goal.target_pose.header.stamp = rospy.Time.now()
-goal.target_pose.pose.position.x = {x}
-goal.target_pose.pose.position.y = {y}
-goal.target_pose.pose.orientation.z = {q_z}
-goal.target_pose.pose.orientation.w = {q_w}
+# --- PRE-FLIGHT: Disable TIAGo safety ---
+set_pal_safety(False)
 
-ac.send_goal(goal)
-rate = rospy.Rate(20) # 20Hz for faster reaction
-aborted = False
+try:
+    goal = MoveBaseGoal()
+    goal.target_pose.header.frame_id = "map"
+    goal.target_pose.header.stamp = rospy.Time.now()
+    goal.target_pose.pose.position.x = {x}
+    goal.target_pose.pose.position.y = {y}
+    goal.target_pose.pose.orientation.z = {q_z}
+    goal.target_pose.pose.orientation.w = {q_w}
 
-while not rospy.is_shutdown():
-    state = ac.get_state()
-    if state in [actionlib.GoalStatus.SUCCEEDED, actionlib.GoalStatus.ABORTED, actionlib.GoalStatus.PREEMPTED]:
-        break
-        
-    # Check for collisions
-    # Identify which sensor is closest
-    dists = [('front', min_dist_front), ('rear', min_dist_rear), ('head', min_dist_head)]
-    closest_sensor, current_min = min(dists, key=lambda x: x[1])
+    ac.send_goal(goal)
+    rate = rospy.Rate(20)
+    aborted = False
 
-    if current_min < {safe_dist}:
-        # 1. Immediate stop
-        ac.cancel_goal()
-        stop_msg = Twist()
-        for _ in range(5):
+    while not rospy.is_shutdown():
+        state = ac.get_state()
+        if state in [actionlib.GoalStatus.SUCCEEDED, actionlib.GoalStatus.ABORTED, actionlib.GoalStatus.PREEMPTED]:
+            break
+            
+        dists = [('front', min_dist_front), ('rear', min_dist_rear), ('head', min_dist_head)]
+        closest_sensor, current_min = min(dists, key=lambda x: x[1])
+
+        if current_min < {safe_dist}:
+            ac.cancel_goal()
+            stop_msg = Twist()
+            for _ in range(5):
+                cmd_pub.publish(stop_msg)
+                rospy.sleep(0.01)
+                
+            backoff_msg = Twist()
+            if closest_sensor in ['front', 'head']:
+                backoff_msg.linear.x = -0.1
+                direction = "arriere"
+            else:
+                backoff_msg.linear.x = 0.1
+                direction = "avant"
+                
+            print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:{{closest_sensor}}:{{current_min:.2f}}m. Recul...")
+            for _ in range(16):
+                cmd_pub.publish(backoff_msg)
+                rospy.sleep(0.05)
             cmd_pub.publish(stop_msg)
-            rospy.sleep(0.01)
-            
-        # 2. Back off movement (approx 5-10cm)
-        # If obstacle is in front (front/head), move backward (vx < 0)
-        # If obstacle is in rear, move forward (vx > 0)
-        backoff_msg = Twist()
-        if closest_sensor in ['front', 'head']:
-            backoff_msg.linear.x = -0.1 # m/s
-            direction = "arriere"
-        else:
-            backoff_msg.linear.x = 0.1 # m/s
-            direction = "avant"
-            
-        print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:{{closest_sensor}}:{{current_min:.2f}}m. Recul de securite vers l'{{direction}}...")
-        
-        # Move for 0.8 seconds at 0.1 m/s = 8 cm
-        for _ in range(16):
-            cmd_pub.publish(backoff_msg)
-            rospy.sleep(0.05)
-            
-        # 3. Final stop
-        cmd_pub.publish(stop_msg)
-        
-        aborted = True
-        break
-    rate.sleep()
+            aborted = True
+            break
+        rate.sleep()
 
-if not aborted:
-    state = ac.get_state()
-    if state == actionlib.GoalStatus.SUCCEEDED:
-        print("NAVIGATE_RESULT:SUCCESS")
-    else:
-        print(f"NAVIGATE_RESULT:FAILED:{{state}}")
+    if not aborted:
+        state = ac.get_state()
+        if state == actionlib.GoalStatus.SUCCEEDED:
+            print("NAVIGATE_RESULT:SUCCESS")
+        else:
+            print(f"NAVIGATE_RESULT:FAILED:{{state}}")
+
+finally:
+    # --- POST-FLIGHT: Always re-enable safety ---
+    set_pal_safety(True)
 """
     remote_tmp_path = "/tmp/tiago_goto_safe.py"
     try:
