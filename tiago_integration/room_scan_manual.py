@@ -74,10 +74,11 @@ _ROOT = os.path.abspath(os.path.join(_HERE, ".."))
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "tiago_commandes"))
 
-from tiago_controller.client import TiagoClient
-from tiago_controller.perception.camera import CameraInterface
-from tiago_controller.perception.capture_pose import capture_rgbd_with_pose
-from tiago_controller.exploration.movement import MovementController
+from telecommande.client import TiagoClient
+from telecommande.capture_rgbd_pose import capture_rgbd_with_pose
+from telecommande.goto_safe import goto_safe
+from telecommande.set_pose import set_pose
+from telecommande.get_current_pose import get_current_pose
 from magician_bridge import navigate_to, set_head_tilt
 from tiago_integration.tsdf_fusion import TSDFFusion
 from tiago_integration.rtabmap_pose import RtabmapPoseWrapper
@@ -160,35 +161,7 @@ else:
 # Pose courante
 # ---------------------------------------------------------------------------
 
-def get_current_pose(client: TiagoClient) -> dict | None:
-    """Lit la pose courante du robot dans le frame 'map' via TF (SSH).
-
-    Retourne un dict {x, y, yaw_deg} ou None si TF est inaccessible.
-    """
-    remote_code = """
-import json, rospy, tf, sys
-rospy.init_node('ssh_pose_scan', anonymous=True, disable_signals=True)
-l = tf.TransformListener()
-rospy.sleep(1.5)
-try:
-    t, r = l.lookupTransform('/map', '/base_footprint', rospy.Time(0))
-    euler = tf.transformations.euler_from_quaternion(r)
-    print(json.dumps({'x': round(t[0], 4), 'y': round(t[1], 4),
-                      'yaw_deg': round(math.degrees(euler[2]), 2)}))
-except Exception as e:
-    print(str(e), file=sys.stderr)
-    sys.exit(1)
-"""
-    # math doit être importé dans le script distant
-    remote_code = "import math\n" + remote_code
-    try:
-        with client.sftp.file('/tmp/tiago_pose_scan.py', 'w') as f:
-            f.write(remote_code)
-        out, err = client.execute_command("timeout 6 python3 /tmp/tiago_pose_scan.py")
-        return json.loads(out.splitlines()[-1])
-    except Exception as exc:
-        print(f"[pose] TF indisponible : {exc!r}")
-        return None
+# get_current_pose moved to telecommande/get_current_pose.py
 
 
 # ---------------------------------------------------------------------------
@@ -305,8 +278,6 @@ class RoomScanner:
         self.tsdf          = tsdf
         self.cam_intrinsic = cam_intrinsic
         self.save_dir      = save_dir
-        self.cam_ctrl      = CameraInterface(client)
-        self.movement      = MovementController(client)
         self.n_captures    = 0
         self.n_points_last = 0
         self.history: list[dict] = []
@@ -323,7 +294,7 @@ class RoomScanner:
         """
         print("[Scanner] Capture RGB-D + pose...")
         data = capture_rgbd_with_pose(
-            self.cam_ctrl,
+            self.client,
             parent='map',
             child='xtion_depth_optical_frame',
         )
@@ -424,7 +395,7 @@ class RoomScanner:
             f"[Scanner] Navigation sûre → x={x:.2f} m  y={y:.2f} m  "
             f"θ={theta_deg:.1f}°  safe_dist={safe_dist:.2f} m"
         )
-        out = self.movement.goto_safe(x, y, theta_rad, safe_dist)
+        out = goto_safe(self.client, x, y, theta_rad, safe_dist)
         if not out:
             print("[Scanner] Navigation échouée (pas de réponse du robot).")
             return False
@@ -620,7 +591,7 @@ def run_repl(scanner: RoomScanner) -> None:
             except ValueError:
                 print("  Valeurs invalides — x, y et theta doivent être des nombres.")
                 continue
-            scanner.movement.set_pose(x, y, math.radians(theta))
+            set_pose(scanner.client, x, y, math.radians(theta))
         elif cmd == "save":
             path = parts[1] if len(parts) > 1 else None
             scanner.save_final_ply(path)

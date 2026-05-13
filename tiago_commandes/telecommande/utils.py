@@ -1,8 +1,4 @@
-from tiago_controller.client import TiagoClient
-from tiago_controller.exploration.movement import MovementController
-from tiago_controller.perception.camera import CameraInterface
-from tiago_controller.perception.perception import SceneReconstructor
-from tiago_controller.exploration.exploration import ExplorationManager
+from telecommande.client import TiagoClient
 import getpass
 import sys
 import os
@@ -27,9 +23,4 @@ def get_client_and_modules():
         print("Failed to connect.")
         sys.exit(1)
         
-    move_ctrl = MovementController(client)
-    cam_ctrl = CameraInterface(client)
-    perceiver = SceneReconstructor()
-    explorer = ExplorationManager(move_ctrl, cam_ctrl, perceiver)
-    
-    return client, move_ctrl, cam_ctrl, perceiver, explorer
+    return client

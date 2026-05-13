@@ -21,7 +21,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tiago_controller.client import TiagoClient
+from telecommande.client import TiagoClient
 from magician_bridge import (
     AXIS_CONVENTION,
     CAMERA_HEIGHT_M,

@@ -11,17 +11,18 @@ This project uses a **remote controller architecture**:
 This decouples the modern deep learning environment (Python 3.x, Pytorch) from the robot's potentially older ROS environment.
 
 ## Structure
-The code is organized in the `tiago_controller` package:
+The code is organized in the `telecommande` package (flat architecture):
 
 ```text
-tiago_controller/
+telecommande/
 ├── client.py               # Handles SSH connection and file transfer
-├── exploration/            # Navigation and decision making
-│   ├── movement.py         # Generates & executes ROS movement scripts
-│   └── exploration.py      # Main loop: Move -> Stop -> Capture
-└── perception/             # Vision and 3D processing
-    ├── camera.py           # Captures images via ROS/OpenCV on robot
-    └── perception.py       # (TODO) 3D Reconstruction algorithms
+├── utils.py                # Connection helpers
+├── goto_safe.py            # Navigation with obstacle detection
+├── detect_collision.py     # Multi-sensor collision check
+├── capture_rgbd_pose.py    # Synchronized RGB-D + TF capture
+├── explorer.py             # Main exploration routine
+├── perception.py           # Mock processing functions
+└── get_current_pose.py     # Robot localization via TF
 ```
 
 ## Setup
@@ -60,7 +61,6 @@ Run the interactive calibration wizard whenever TIAGo is accessible:
 
 ```bash
 python3 tiago_commandes/calibration_wizard.py
-python3 tiago_commandes/calibration_wizard.py --host 10.68.0.1 --password <robot-password>
 ```
 
 The wizard connects to the robot via SSH, runs TF queries automatically, commands the head,
