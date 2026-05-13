@@ -99,6 +99,65 @@ XTION_DEFAULTS = {
 
 
 # ---------------------------------------------------------------------------
+# Diagnostic ROS
+# ---------------------------------------------------------------------------
+
+_KEY_NODES = ["move_base", "rtabmap", "amcl", "robot_state_publisher"]
+
+
+def run_ros_diag(client: TiagoClient) -> None:
+    """Affiche un diagnostic ROS : nœuds actifs et derniers WARN/ERROR (3 s)."""
+
+    # 1. Nœuds actifs ---------------------------------------------------
+    out, _ = client.execute_command("rosnode list 2>/dev/null")
+    active = [l.strip() for l in (out or "").splitlines() if l.strip()]
+    print("\n  Nœuds ROS clés :")
+    for node in _KEY_NODES:
+        found = any(node in n for n in active)
+        mark = "OK " if found else "!! "
+        print(f"    [{mark}]  {node}")
+    print()
+    print("  Tous les nœuds actifs :")
+    for n in sorted(active):
+        print(f"    {n}")
+
+    # 2. Logs /rosout_agg (WARN / ERROR / FATAL) -------------------------
+    remote_code = """
+import rospy
+from rosgraph_msgs.msg import Log
+msgs = []
+def cb(msg):
+    if msg.level >= 4:
+        lvl = {4:'WARN', 8:'ERROR', 16:'FATAL'}.get(msg.level, str(msg.level))
+        msgs.append(f"[{lvl}][{msg.name}] {msg.msg}")
+rospy.init_node('ssh_diag_logs', anonymous=True, disable_signals=True)
+rospy.Subscriber('/rosout_agg', Log, cb)
+rospy.sleep(3.0)
+if msgs:
+    for m in msgs[-30:]:
+        print(m)
+else:
+    print('DIAG_CLEAN')
+"""
+    try:
+        with client.sftp.file('/tmp/tiago_diag.py', 'w') as f:
+            f.write(remote_code)
+        print("\n  Logs ROS (3 s — WARN/ERROR/FATAL) :")
+        out, err = client.execute_command("timeout 8 python3 /tmp/tiago_diag.py")
+        lines = [l for l in (out or "").splitlines() if l.strip()]
+        if not lines or lines[-1] == "DIAG_CLEAN":
+            print("  Aucun WARN/ERROR/FATAL dans /rosout_agg.")
+        else:
+            for l in lines:
+                print(f"    {l}")
+        if err and err.strip():
+            print(f"\n  stderr du diagnostic :\n    {err.strip()[:400]}")
+    except Exception as exc:
+        print(f"  Erreur diagnostic : {exc}")
+    print()
+
+
+# ---------------------------------------------------------------------------
 # Pose courante
 # ---------------------------------------------------------------------------
 
@@ -453,6 +512,7 @@ Commandes disponibles :
                                       (annule si obstacle < dist_m, défaut 0.3 m)
   pose <x> <y> [theta_deg]         — recale la position AMCL sur la carte (sans bouger)
   where                             — affiche la position courante dans la carte
+  diag                              — diagnostic ROS : nœuds actifs + logs WARN/ERROR (3 s)
   save [fichier.ply]                — sauvegarde le nuage coloré final
   view                              — ouvre la visu Open3D interactive
   status                            — statistiques et qualité du dernier merge
@@ -518,6 +578,8 @@ def run_repl(scanner: RoomScanner) -> None:
                 _print_merge(scanner.history[-1])
         elif cmd == "where":
             scanner.print_pose()
+        elif cmd == "diag":
+            run_ros_diag(scanner.client)
         elif cmd == "pose":
             if len(parts) < 3:
                 print("  Usage: pose <x> <y> [theta_deg]")

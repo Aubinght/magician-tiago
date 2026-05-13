@@ -280,9 +280,18 @@ import sys
 import rospy
 import actionlib
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
+from rosgraph_msgs.msg import Log
 import tf.transformations
 
 rospy.init_node('ssh_navigate_to', anonymous=True, disable_signals=True)
+
+# Capture les WARN/ERROR de tous les noeuds ROS pendant la navigation
+_nav_logs = []
+def _log_cb(msg):
+    if msg.level >= 4:
+        lvl = {{4:'WARN', 8:'ERROR', 16:'FATAL'}}.get(msg.level, str(msg.level))
+        _nav_logs.append(f'[{{lvl}}][{{msg.name}}] {{msg.msg}}')
+rospy.Subscriber('/rosout_agg', Log, _log_cb)
 
 ac = actionlib.SimpleActionClient('move_base', MoveBaseAction)
 if not ac.wait_for_server(rospy.Duration({timeout_s})):
@@ -316,6 +325,8 @@ if state == actionlib.GoalStatus.SUCCEEDED:
     print('NAVIGATE_RESULT:SUCCESS')
 else:
     print(f'NAVIGATE_RESULT:FAILED:{{state}}')
+    for log in _nav_logs:
+        print(f'NAVIGATE_LOG:{{log}}')
     sys.exit(1)
 """
     remote_path = '/tmp/tiago_navigate_to.py'
@@ -323,11 +334,20 @@ else:
         with client.sftp.file(remote_path, 'w') as f:
             f.write(remote_code)
         out, err = client.execute_command(f'python3 {remote_path}')
-        for line in reversed((out or '').strip().splitlines()):
+        lines = (out or '').strip().splitlines()
+        for line in reversed(lines):
             if 'NAVIGATE_RESULT:' in line:
                 success = 'NAVIGATE_RESULT:SUCCESS' in line
                 if not success:
                     print(f"[navigate_to] Résultat : {line.strip()}")
+                    nav_logs = [l[len('NAVIGATE_LOG:'):] for l in lines
+                                if l.startswith('NAVIGATE_LOG:')]
+                    if nav_logs:
+                        print("[navigate_to] Logs ROS pendant la navigation :")
+                        for log in nav_logs:
+                            print(f"  {log}")
+                    elif err and err.strip():
+                        print(f"[navigate_to] Stderr :\n{err.strip()}")
                 return success
         print(f"[navigate_to] Réponse inattendue : {out!r}")
         if err:
