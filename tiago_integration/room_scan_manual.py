@@ -301,17 +301,21 @@ def _refine_pose_icp(
     kd = o3d.geometry.KDTreeSearchParamHybrid(radius=voxel * 6, max_nn=30)
     ds_ref.estimate_normals(kd)
     ds_src.estimate_normals(kd)
-    reg = o3d.pipelines.registration.registration_colored_icp(
-        source=ds_src,
-        target=ds_ref,
-        max_correspondence_distance=voxel * 10,
-        init=init,
-        estimation_method=o3d.pipelines.registration.TransformationEstimationForColoredICP(),
-        criteria=o3d.pipelines.registration.ICPConvergenceCriteria(
-            max_iteration=100, relative_fitness=1e-6, relative_rmse=1e-6,
-        ),
-    )
-    return reg.transformation, reg.fitness
+    try:
+        reg = o3d.pipelines.registration.registration_colored_icp(
+            source=ds_src,
+            target=ds_ref,
+            max_correspondence_distance=voxel * 10,
+            init=init,
+            estimation_method=o3d.pipelines.registration.TransformationEstimationForColoredICP(),
+            criteria=o3d.pipelines.registration.ICPConvergenceCriteria(
+                max_iteration=100, relative_fitness=1e-6, relative_rmse=1e-6,
+            ),
+        )
+        return reg.transformation, reg.fitness
+    except RuntimeError:
+        # Pas de correspondances (zones non chevauchantes) — pose initiale conservée
+        return init, 0.0
 
 
 # ---------------------------------------------------------------------------
