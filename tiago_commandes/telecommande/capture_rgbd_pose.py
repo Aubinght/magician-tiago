@@ -2,7 +2,7 @@
 import json
 from typing import Dict, Optional, Tuple
 
-from .camera import CameraInterface
+
 
 
 def pose_from_transform(tf_msg) -> Dict[str, Tuple[float, ...]]:
@@ -21,7 +21,7 @@ def capture_pair(*args, **kwargs):
     )
 
 
-def capture_rgbd_with_pose(camera: CameraInterface, parent: str = 'map', child: str = 'xtion_depth_optical_frame') -> Optional[Dict]:
+def capture_rgbd_with_pose(client, parent: str = 'map', child: str = 'xtion_depth_optical_frame') -> Optional[Dict]:
     """Capture RGBD and the matching pose on the robot, without any local ROS dependency.
 
     This runs a small ROS1/rospy script over SSH, so `main.py` stays importable on macOS.
@@ -35,7 +35,7 @@ def capture_rgbd_with_pose(camera: CameraInterface, parent: str = 'map', child: 
     prefix = os.path.join("captured_data", f"snapshot_{timestamp}")
 
     depth_topic = "/xtion/depth_registered/image_raw"
-    rgb_topic = camera.image_topic
+    rgb_topic = "/xtion/rgb/image_raw"
     remote_rgb = "/tmp/tiago_capture_rgb.jpg"
     remote_depth = "/tmp/tiago_capture_depth.png"
 
@@ -94,12 +94,12 @@ except Exception as e:
 
     remote_script_path = "/tmp/tiago_capture_rgbd_pose.py"
     try:
-        with camera.client.sftp.file(remote_script_path, 'w') as f:
+        with client.sftp.file(remote_script_path, 'w') as f:
             f.write(remote_code)
 
-        out, err = camera.client.execute_command(f"python3 {remote_script_path}")
+        out, err = client.execute_command(f"python3 {remote_script_path}")
         if not out:
-            camera.client.execute_command(f"test -f {remote_rgb} && echo ok")
+            client.execute_command(f"test -f {remote_rgb} && echo ok")
 
         if not out and err:
             print(err)
@@ -110,15 +110,15 @@ except Exception as e:
         }
 
         try:
-            camera.client.sftp.close()
+            client.sftp.close()
         except Exception:
             pass
-        camera.client.sftp = camera.client.client.open_sftp()
+        client.sftp = client.client.open_sftp()
 
         rgb_path = f"{prefix}_rgb.jpg"
         depth_path = f"{prefix}_depth.png"
-        camera.client.sftp.get(remote_rgb, rgb_path)
-        camera.client.sftp.get(remote_depth, depth_path)
+        client.sftp.get(remote_rgb, rgb_path)
+        client.sftp.get(remote_depth, depth_path)
 
         pose.update({'rgb_path': rgb_path, 'depth_path': depth_path})
         return pose

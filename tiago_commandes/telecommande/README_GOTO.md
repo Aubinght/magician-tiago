@@ -166,7 +166,7 @@ En cas de besoin de navigation locale temporaire:
 
 - **MoveBase:** [Wiki ROS - move_base](http://wiki.ros.org/move_base)
 - **AMCL:** [Wiki ROS - AMCL](http://wiki.ros.org/amcl)
-- **TF System:** Voir `tiago_controller/perception/README.md` pour la hiérarchie complète des frames
+- **TF System:** Voir `telecommande/perception/README.md` pour la hiérarchie complète des frames
 
 ---
 

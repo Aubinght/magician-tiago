@@ -2,17 +2,17 @@
 
 | Fonction | Fichier | Chaîne TF | Module ROS | Donnée | Explication |
 |----------|---------|-----------|------------|--------|-------------|
-| TiagoClient.connect | ./tiago_controller/client.py | NON TROUVE | NON TROUVE (SSH/SFTP via paramiko) | Connexion distante | Etablit la connexion SSH/SFTP pour permettre l'execution distante de scripts ROS. |
-| TiagoClient.execute_command | ./tiago_controller/client.py | NON TROUVE | source /opt/ros/* (ROS1/ROS2) | Sortie commande distante | Source l'environnement ROS sur le robot puis execute la commande distante demandee. |
-| TiagoClient.disconnect | ./tiago_controller/client.py | NON TROUVE | NON TROUVE (SSH/SFTP) | Fermeture session | Ferme proprement SSH et SFTP sur le robot afin d'eviter des sockets orphelines. |
-| MovementController.forward | ./tiago_controller/exploration/movement.py | NON TROUVE | rospy; geometry_msgs/Twist; topic /mobile_base_controller/cmd_vel | Vitesse lineaire | Publie une commande avant sur cmd_vel pour faire avancer la base mobile. |
-| MovementController.backward | ./tiago_controller/exploration/movement.py | NON TROUVE | rospy; geometry_msgs/Twist; topic /mobile_base_controller/cmd_vel | Vitesse lineaire | Publie une commande arriere sur cmd_vel pour reculer la base en securite. |
-| MovementController.turn | ./tiago_controller/exploration/movement.py | NON TROUVE | rospy; geometry_msgs/Twist; topic /mobile_base_controller/cmd_vel | Vitesse angulaire | Publie une commande angulaire sur cmd_vel pour tourner la base sur place. |
-| MovementController.set_pose | ./tiago_controller/exploration/movement.py | map (frame_id explicite) | rospy; geometry_msgs/PoseWithCovarianceStamped; topic /initialpose | Pose 2D (map) | Publie un PoseWithCovarianceStamped sur /initialpose pour recaler AMCL dans map rapidement. |
-| CameraInterface.capture_image | ./tiago_controller/perception/camera.py | NON TROUVE | rospy; sensor_msgs/Image; cv_bridge; topic /xtion/rgb/image_raw | Image RGB | Attend une image RGB puis la sauvegarde et la telecharge sur le PC. |
-| CameraInterface.capture_rgbd | ./tiago_controller/perception/camera.py | NON TROUVE | rospy; sensor_msgs/Image; cv_bridge; topics /xtion/rgb/image_raw, /xtion/depth_registered/image_raw | RGB + profondeur | Capture RGB et depth, convertit le depth en PNG, puis telecharge les fichiers. |
-| capture_rgbd_with_pose | ./tiago_controller/perception/capture_pose.py | map → odom → base_footprint → base_link → head_1_link → head_2_link → xtion_link → xtion_depth_frame → xtion_depth_optical_frame | rospy; tf2_ros; sensor_msgs/Image; cv_bridge; topics /xtion/rgb/image_raw, /xtion/depth_registered/image_raw | Pose 3D + RGBD | Capture RGBD puis lit la transformation TF `map`→`xtion_depth_optical_frame` pour retourner la pose de la caméra dans la carte globale. |
-| ExplorationManager.run_routine | ./tiago_controller/exploration/exploration.py | NON TROUVE | NON TROUVE (appelle MovementController/CameraInterface) | Sequence exploration | Enchaine plusieurs etapes d'exploration en combinant capture d'image, traitement et rotation. |
+| TiagoClient.connect | ./telecommande/client.py | NON TROUVE | NON TROUVE (SSH/SFTP via paramiko) | Connexion distante | Etablit la connexion SSH/SFTP pour permettre l'execution distante de scripts ROS. |
+| TiagoClient.execute_command | ./telecommande/client.py | NON TROUVE | source /opt/ros/* (ROS1/ROS2) | Sortie commande distante | Source l'environnement ROS sur le robot puis execute la commande distante demandee. |
+| TiagoClient.disconnect | ./telecommande/client.py | NON TROUVE | NON TROUVE (SSH/SFTP) | Fermeture session | Ferme proprement SSH et SFTP sur le robot afin d'eviter des sockets orphelines. |
+| MovementController.forward | ./telecommande/exploration/movement.py | NON TROUVE | rospy; geometry_msgs/Twist; topic /mobile_base_controller/cmd_vel | Vitesse lineaire | Publie une commande avant sur cmd_vel pour faire avancer la base mobile. |
+| MovementController.backward | ./telecommande/exploration/movement.py | NON TROUVE | rospy; geometry_msgs/Twist; topic /mobile_base_controller/cmd_vel | Vitesse lineaire | Publie une commande arriere sur cmd_vel pour reculer la base en securite. |
+| MovementController.turn | ./telecommande/exploration/movement.py | NON TROUVE | rospy; geometry_msgs/Twist; topic /mobile_base_controller/cmd_vel | Vitesse angulaire | Publie une commande angulaire sur cmd_vel pour tourner la base sur place. |
+| MovementController.set_pose | ./telecommande/exploration/movement.py | map (frame_id explicite) | rospy; geometry_msgs/PoseWithCovarianceStamped; topic /initialpose | Pose 2D (map) | Publie un PoseWithCovarianceStamped sur /initialpose pour recaler AMCL dans map rapidement. |
+| CameraInterface.capture_image | ./telecommande/perception/camera.py | NON TROUVE | rospy; sensor_msgs/Image; cv_bridge; topic /xtion/rgb/image_raw | Image RGB | Attend une image RGB puis la sauvegarde et la telecharge sur le PC. |
+| CameraInterface.capture_rgbd | ./telecommande/perception/camera.py | NON TROUVE | rospy; sensor_msgs/Image; cv_bridge; topics /xtion/rgb/image_raw, /xtion/depth_registered/image_raw | RGB + profondeur | Capture RGB et depth, convertit le depth en PNG, puis telecharge les fichiers. |
+| capture_rgbd_with_pose | ./telecommande/perception/capture_pose.py | map → odom → base_footprint → base_link → head_1_link → head_2_link → xtion_link → xtion_depth_frame → xtion_depth_optical_frame | rospy; tf2_ros; sensor_msgs/Image; cv_bridge; topics /xtion/rgb/image_raw, /xtion/depth_registered/image_raw | Pose 3D + RGBD | Capture RGBD puis lit la transformation TF `map`→`xtion_depth_optical_frame` pour retourner la pose de la caméra dans la carte globale. |
+| ExplorationManager.run_routine | ./telecommande/exploration/exploration.py | NON TROUVE | NON TROUVE (appelle MovementController/CameraInterface) | Sequence exploration | Enchaine plusieurs etapes d'exploration en combinant capture d'image, traitement et rotation. |
 | gps (remote_code inline) | ./main.py | frame_id de /direct_laser_odometry/odom (NON TROUVE) | rospy; sensor_msgs/NavSatFix; nav_msgs/Odometry; topics /gps/fix, /direct_laser_odometry/odom | Coordonnees GPS ou odom | Lit /gps/fix si disponible, sinon lit l'odometrie laser pour localiser grossierement. |
 | tf_list (remote_code inline) | ./main.py | NON TROUVE (liste toutes frames) | rospy; tf2_ros | Liste frames TF | Interroge tf2_ros pour lister toutes les frames publiees et diagnostiquer TF. |
 | rosenv (remote_code inline) | ./main.py | NON TROUVE | rclpy (test import) | Infos environnement | Affiche variables ROS et chemins Python pour verifier l'environnement du robot. |
@@ -21,14 +21,14 @@
 | goto_odom (script main) | ./telecommande/aller_a_odom.py | odom (ou frame_id de /direct_laser_odometry/odom) | rospy; actionlib; move_base_msgs/MoveBaseAction; nav_msgs/Odometry; tf.transformations; topic /direct_laser_odometry/odom | Goal 2D (odom) | Utilise le frame odom courant puis envoie un objectif MoveBase en odom. |
 
 ## 🔍 REMARQUES ARCHITECTURE
-- La capture_pose (RGBD + TF) interroge `tf2_ros` pour obtenir la pose caméra dans `map` (chaîne complète confirmée dans `tiago_controller/perception/README.md`), alors que la navigation utilise `move_base`/`cmd_vel` sans lookup TF explicite côté contrôleur local.
+- La capture_pose (RGBD + TF) interroge `tf2_ros` pour obtenir la pose caméra dans `map` (chaîne complète confirmée dans `telecommande/perception/README.md`), alors que la navigation utilise `move_base`/`cmd_vel` sans lookup TF explicite côté contrôleur local.
 - Les sources de localisation sont multiples: /gps/fix prioritaire, sinon /direct_laser_odometry/odom; la navigation accepte des goals en map ou en odom.
 - Dependances TF critiques: map->(camera) pour capture_pose, et map/odom->base_link attendues par move_base, mais les intermediaires ne sont pas visibles dans ce code.
 - Frame caméra confirmée: la `perception/README.md` indique que le robot publie `xtion_depth_optical_frame` (chaine TF complète listée), donc `main.py` utilisant `xtion_depth_optical_frame` est cohérent avec le robot Noetic.
 - README.md ne reference pas xtion_depth_optical_frame; la seule mention est dans main.py, ce qui peut rendre la configuration moins claire.
 - telecommande/recuperer_gps.py existe mais n'est pas appele par main.py, qui embarque son propre code GPS inline.
 \
-**Distribution ROS confirmée**: Le robot utilise ROS1 Noetic (voir `tiago_controller/perception/README.md`), donc les scripts distants basés sur `rospy`, `tf2_ros`, `move_base`, et `sensor_msgs` sont compatibles et attendus.
+**Distribution ROS confirmée**: Le robot utilise ROS1 Noetic (voir `telecommande/perception/README.md`), donc les scripts distants basés sur `rospy`, `tf2_ros`, `move_base`, et `sensor_msgs` sont compatibles et attendus.
 
 ## **Légende**
 

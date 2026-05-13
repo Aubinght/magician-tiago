@@ -11,10 +11,10 @@ This project uses a **remote controller architecture**:
 This decouples the modern deep learning environment (Python 3.x, Pytorch) from the robot's potentially older ROS environment.
 
 ## Structure
-The code is organized in the `tiago_controller` package:
+The code is organized in the `telecommande` package:
 
 ```text
-tiago_controller/
+telecommande/
 ├── client.py               # Handles SSH connection and file transfer
 ├── exploration/            # Navigation and decision making
 │   ├── movement.py         # Generates & executes ROS movement scripts

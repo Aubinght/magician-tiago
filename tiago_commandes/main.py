@@ -1,9 +1,16 @@
-from tiago_controller.client import TiagoClient
-from tiago_controller.exploration.movement import MovementController
-from tiago_controller.perception.camera import CameraInterface
-from tiago_controller.perception.capture_pose import capture_rgbd_with_pose
-from tiago_controller.perception.perception import SceneReconstructor
-from tiago_controller.exploration.exploration import ExplorationManager
+from telecommande.client import TiagoClient
+from telecommande.capture_rgbd_pose import capture_rgbd_with_pose
+from telecommande.capture_rgbd import capture_rgbd
+from telecommande.explorer import run_routine
+from telecommande.goto_safe import goto_safe
+from telecommande.detect_collision import detect_collision
+from telecommande.prendre_photo import capture_image
+from telecommande.avancer import forward
+from telecommande.reculer import backward
+from telecommande.tourner import turn
+from telecommande.set_pose import set_pose
+from telecommande.get_camera_info import get_camera_info
+
 from magician_bridge import MagicianTiagoBridge, run_magician_bridge_demo
 import getpass
 import subprocess
@@ -26,12 +33,6 @@ def main():
     client = TiagoClient(hostname=HOSTNAME, username=USERNAME, password=password)
     
     if client.connect():
-        # Initialize modules
-        move_ctrl = MovementController(client)
-        cam_ctrl = CameraInterface(client)
-        perceiver = SceneReconstructor()
-        explorer = ExplorationManager(move_ctrl, cam_ctrl, perceiver)
-        
         try:
             while True:
                 cmd = input("Tiago> ").strip()
@@ -44,27 +45,27 @@ def main():
                     break
                 elif action == 'explore':
                     steps = int(parts[1]) if len(parts) > 1 else 3
-                    explorer.run_routine(steps)
+                    run_routine(client, steps)
                 elif action == 'snap':
-                    cam_ctrl.capture_image("snapshot.jpg")
+                    capture_image(client, "snapshot.jpg")
                 elif action == 'snap_rgbd':
-                    cam_ctrl.capture_rgbd("snapshot")
+                    capture_rgbd(client, "snapshot")
                 elif action == 'snap_rgbd_pose':
                     # Capture rgbd and pose together (best-effort sync)
-                    pose_info = capture_rgbd_with_pose(cam_ctrl, parent='map', child='xtion_depth_optical_frame')
+                    pose_info = capture_rgbd_with_pose(client, parent='map', child='xtion_depth_optical_frame')
                     if pose_info:
                         print(pose_info)
                     else:
                         print('Capture failed')
                 elif action == 'forward':
                     dist = float(parts[1]) if len(parts) > 1 else 1.0 
-                    move_ctrl.forward(duration=dist)
+                    forward(client, duration=dist)
                 elif action == 'back':
                     dist = float(parts[1]) if len(parts) > 1 else 1.0
-                    move_ctrl.backward(duration=dist)
+                    backward(client, duration=dist)
                 elif action == 'turn':
                     dist = float(parts[1]) if len(parts) > 1 else 1.0
-                    move_ctrl.turn(duration=dist)
+                    turn(client, duration=dist)
                 elif action == 'gps':
                     remote_code = """
 import rospy; import sys
@@ -140,11 +141,11 @@ print(frames if frames else 'No TF frames received')
                         x = float(parts[1])
                         y = float(parts[2])
                         theta = float(parts[3]) if len(parts) > 3 else 0.0
-                        move_ctrl.set_pose(x, y, theta)
+                        set_pose(client, x, y, theta)
                     else:
                         print("Usage: set_pose <X> <Y> [Theta]")
                 elif action == 'collision':
-                    front, rear, head = move_ctrl.detect_collision()
+                    front, rear, head = detect_collision(client)
                     print(f"Front Laser Min : {front:.3f} m")
                     print(f"Rear Laser Min  : {rear:.3f} m")
                     print(f"Head Depth Min  : {head:.3f} m")
@@ -155,7 +156,7 @@ print(frames if frames else 'No TF frames received')
                         theta_deg = float(parts[3]) if len(parts) > 3 else 0.0
                         import math
                         theta_rad = math.radians(theta_deg)
-                        res = move_ctrl.goto_safe(x, y, theta_rad, safe_dist=0.6)
+                        res = goto_safe(client, x, y, theta_rad, safe_dist=0.6)
                         if res: print(res.strip())
                     else:
                         print("Usage: goto_safe <X> <Y> [Theta]")
@@ -171,7 +172,7 @@ print(frames if frames else 'No TF frames received')
                 elif action == 'caminfo':
                     topic = parts[1] if len(parts) > 1 else "/xtion/rgb/camera_info"
                     print(f"Fetching CameraInfo from {topic}...")
-                    print(cam_ctrl.get_camera_info(topic=topic))
+                    print(get_camera_info(client, topic=topic))
                 else:
                     print("Commands: explore [steps], snap, snap_rgbd, gps, laser, collision, caminfo [topic]")
                     print("          goto <x><y>[t], goto_safe <x><y>[t], goto_odom <x><y>[t], set_pose <x><y>[t]")
@@ -184,4 +185,3 @@ print(frames if frames else 'No TF frames received')
 
 if __name__ == "__main__":
     main()
-
