@@ -399,13 +399,19 @@ class RoomScanner:
         if not out:
             print("[Scanner] Navigation échouée (pas de réponse du robot).")
             return False
-        if "urgence" in out.lower():
-            print("[Scanner] Navigation annulée — obstacle détecté trop proche.")
+        
+        # On continue si succès OU si arrêt par obstacle (considéré comme arrivée partielle)
+        if "NAVIGATE_RESULT:SUCCESS" in out or "STOPPED_BY_OBSTACLE" in out:
+            if "STOPPED_BY_OBSTACLE" in out:
+                print(f"[Scanner] Navigation interrompue par sécurité : {out.strip()}")
+                print("[Scanner] Arrivée partielle. On procède quand même à la capture.")
+            else:
+                print("[Scanner] Arrivé au but.")
+        else:
+            print(f"[Scanner] Navigation échouée : {out.strip()}")
             return False
-        if "succes" not in out.lower():
-            print(f"[Scanner] Navigation non aboutie : {out.strip()}")
-            return False
-        print("[Scanner] Arrivé. Remise tête en position neutre...")
+            
+        print("[Scanner] Remise tête en position neutre...")
         time.sleep(0.3)
         set_head_tilt(self.client, 0.0, 0.0)
         result = self.capture_and_integrate()
