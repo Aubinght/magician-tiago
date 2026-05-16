@@ -164,6 +164,44 @@ else:
 # Récupération moteurs
 # ---------------------------------------------------------------------------
 
+def run_service_diag(client: TiagoClient) -> None:
+    """Liste les services et nœuds ROS liés au contrôle tête/gaze/sécurité."""
+
+    remote_code = """
+import subprocess, sys
+
+def run(cmd):
+    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=5)
+    return r.stdout.strip()
+
+print("=== rosservice list | grep -iE 'gaze|head|neck|startup|safety' ===")
+out = run("rosservice list 2>/dev/null | grep -iE 'gaze|head|neck|startup|safety'")
+print(out if out else "(aucun)")
+
+print()
+print("=== rosnode list | grep -iE 'gaze|head|manager|face|follow|neck' ===")
+out = run("rosnode list 2>/dev/null | grep -iE 'gaze|head|manager|face|follow|neck'")
+print(out if out else "(aucun)")
+
+print()
+print("=== /pal_startup_control/get_state (services geres par PAL) ===")
+out = run("rosservice call /pal_startup_control/get_state '{}' 2>/dev/null")
+print(out if out else "(service indisponible)")
+"""
+    try:
+        with client.sftp.file('/tmp/tiago_service_diag.py', 'w') as f:
+            f.write(remote_code)
+        out, err = client.execute_command("timeout 15 python3 /tmp/tiago_service_diag.py 2>/dev/null")
+        lines = (out or "").splitlines()
+        for line in lines:
+            print(f"  {line}")
+        if err and err.strip():
+            print(f"  stderr: {err.strip()[:300]}")
+    except Exception as exc:
+        print(f"  Erreur service_diag : {exc}")
+    print()
+
+
 def run_motor_recover(client: TiagoClient) -> None:
     """Réinitialise les contrôleurs moteurs sans redémarrer le robot.
 
@@ -744,6 +782,7 @@ Commandes disponibles :
   pose <x> <y> [theta_deg]                     — recale la position AMCL sur la carte (sans bouger)
   where                                         — affiche la position courante dans la carte
   diag                                          — diagnostic ROS : nœuds actifs + logs WARN/ERROR (3 s)
+  services                                      — liste les services/nœuds ROS liés à head/gaze/neck/safety (pour identifier disable_gaze)
   recover                                       — réinitialise les contrôleurs moteurs (torso, arm…) sans redémarrer
   icp [on|off]                                  — active/désactive le raffinement Colored ICP entre captures
   save [fichier.ply]                            — sauvegarde le nuage coloré final
@@ -816,6 +855,8 @@ def run_repl(scanner: RoomScanner) -> None:
             scanner.print_pose()
         elif cmd == "diag":
             run_ros_diag(scanner.client)
+        elif cmd == "services":
+            run_service_diag(scanner.client)
         elif cmd == "recover":
             run_motor_recover(scanner.client)
         elif cmd == "icp":

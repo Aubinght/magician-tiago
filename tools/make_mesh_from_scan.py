@@ -51,17 +51,53 @@ def make_mesh(input_ply: Path, poisson_depth: int = 9) -> Path:
     pcd_clean, _ = pcd.remove_statistical_outlier(nb_neighbors=20, std_ratio=2.0)
     print(f"  {len(pcd_clean.points):,} points après nettoyage")
 
-    print(f"  Reconstruction Poisson (depth={poisson_depth})...")
-    mesh, densities = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
-        pcd_clean, depth=poisson_depth, width=0, scale=1.1, linear_fit=False
-    )
+    # Filtre les points non finis et downsample léger pour éliminer les doublons
+    pts = np.asarray(pcd_clean.points)
+    mask = np.isfinite(pts).all(axis=1)
+    if not mask.all():
+        idx = np.where(mask)[0]
+        pcd_clean = pcd_clean.select_by_index(idx)
 
-    # Supprime les triangles à faible densité (artefacts en bords du scan)
-    density_arr = np.asarray(densities)
-    threshold = np.quantile(density_arr, 0.05)
-    to_remove = density_arr < threshold
-    mesh.remove_vertices_by_mask(to_remove)
-    print(f"  Mesh : {len(mesh.vertices):,} sommets, {len(mesh.triangles):,} triangles")
+    # Petits doublons peuvent casser Poisson — un downsample léger stabilise souvent
+    pcd_clean = pcd_clean.voxel_down_sample(voxel_size=0.001)
+
+    print(f"  Reconstruction Poisson (depth={poisson_depth})...")
+    mesh = None
+    try:
+        mesh, densities = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
+            pcd_clean, depth=poisson_depth, width=0, scale=1.1, linear_fit=False
+        )
+
+        # Supprime les triangles à faible densité (artefacts en bords du scan)
+        density_arr = np.asarray(densities)
+        threshold = np.quantile(density_arr, 0.05)
+        to_remove = density_arr < threshold
+        mesh.remove_vertices_by_mask(to_remove)
+        print(f"  Mesh : {len(mesh.vertices):,} sommets, {len(mesh.triangles):,} triangles")
+    except Exception as e:
+        print("  [WARN] Poisson reconstruction failed:", e)
+        print("  Tentative de repli : Ball Pivoting (BP) reconstruction...")
+
+        # Estime une échelle caractéristique (distance moyenne au NN)
+        pcd_tree = o3d.geometry.KDTreeFlann(pcd_clean)
+        pts = np.asarray(pcd_clean.points)
+        sample_idx = np.linspace(0, len(pts) - 1, min(2000, len(pts))).astype(int)
+        dists = []
+        for i in sample_idx:
+            [_, idx, dist] = pcd_tree.search_knn_vector_3d(pts[i], 2)
+            if len(dist) >= 2:
+                dists.append(np.sqrt(dist[1]))
+        if len(dists) == 0:
+            avg_dist = 0.01
+        else:
+            avg_dist = float(np.median(dists))
+
+        radii = o3d.utility.DoubleVector([avg_dist * r for r in (1.5, 3.0, 6.0)])
+        try:
+            mesh = o3d.geometry.TriangleMesh.create_from_point_cloud_ball_pivoting(pcd_clean, radii)
+            print(f"  BP Mesh : {len(mesh.vertices):,} sommets, {len(mesh.triangles):,} triangles")
+        except Exception as e2:
+            sys.exit(f"Reconstruction échouée (Poisson + BP): {e2}")
 
     print("  Transfert des couleurs pcd → mesh...")
     if pcd.has_colors():
