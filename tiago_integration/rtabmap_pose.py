@@ -22,9 +22,10 @@ Pass extrinsic into tsdf.integrate(..., extrinsic).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Tuple
+from typing import Iterable, Tuple, Union
 
 import numpy as np
+import torch
 
 
 def _normalize_quat(q: np.ndarray) -> np.ndarray:
@@ -116,3 +117,39 @@ class RtabmapPoseWrapper:
         if self._cam_in_world is None:
             raise RuntimeError("Pose not set. Call update_from_tf() first.")
         return self._cam_in_world.copy()
+
+    def get_pytorch3d_RT(
+        self,
+        device: Union[str, "torch.device"] = "cpu",
+    ) -> Tuple["torch.Tensor", "torch.Tensor"]:
+        """
+        Return the camera pose in PyTorch3D convention.
+
+        PyTorch3D uses row-vector convention:
+            X_view = X_world @ R + T
+        which means R.T is the world-to-camera rotation matrix.
+
+        Derivation
+        ----------
+        Let cam_in_world = [[R_wc, t_w], [0,0,0,1]]  (camera-to-world).
+        PyTorch3D requires R_pytorch3d = R_wc and T_pytorch3d = -R_wc.T @ t_w,
+        which is exactly extrinsic[:3, 3] from invert_transform(cam_in_world).
+
+        Returns
+        -------
+        R : (1, 3, 3) float32 tensor  — R_wc, satisfies PyTorch3D convention.
+        T : (1, 3)    float32 tensor  — translation in camera frame.
+
+        Raises
+        ------
+        RuntimeError if update_from_tf() has not been called yet.
+        """
+        cam_in_world = self.get_cam_in_world()          # (4, 4) float64
+        extrinsic    = self.get_extrinsic()              # (4, 4) float64
+
+        R_np = cam_in_world[:3, :3].astype(np.float32)  # R_wc  (3, 3)
+        T_np = extrinsic[:3, 3].astype(np.float32)      # –R_cw @ t_w  (3,)
+
+        R = torch.from_numpy(R_np).unsqueeze(0).to(device)  # (1, 3, 3)
+        T = torch.from_numpy(T_np).unsqueeze(0).to(device)  # (1, 3)
+        return R, T

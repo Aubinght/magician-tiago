@@ -73,7 +73,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 
 
 # =============================================================================
@@ -479,6 +479,7 @@ class MagicianTiagoBridge:
         self.client = client
         self.navigation_timeout_s = navigation_timeout_s
         self.axis_convention = axis_convention
+        self.last_goal: Optional[TiagoGoal] = None
 
     def convert_goal(
         self,
@@ -523,6 +524,7 @@ class MagicianTiagoBridge:
             False si navigation échouée.
         """
         goal = self.convert_goal(magician_pose)
+        self.last_goal = goal
         print(f"[MagicianBridge] Goal converti : {goal}")
 
         nav_ok = navigate_to(

@@ -1,36 +1,95 @@
 """
-TIAGo variant of compute_magician_trajectory.
+Variante TIAGo de compute_magician_trajectory.
 
-Changes vs the original function in macarons/testers/magician_planning.py:
+Ce module remplace la fonction originale (macarons/testers/magician_planning.py)
+par une version instrumentée pour le déploiement réel sur TIAGo.  Le code
+MAGICIAN original n'est jamais modifié.
 
-  1. (Maillon 5) fill_surface_scene is fed from TSDFFusion.extract_point_cloud()
-     when a TSDFFusion instance is provided, instead of voxel_deduplicate(full_pc).
-     Falls back to voxel_deduplicate when tsdf=None (simulation / no TSDF).
+─────────────────────────────────────────────────────────────────────────────
+DIFFÉRENCES VS compute_magician_trajectory
+─────────────────────────────────────────────────────────────────────────────
 
-  2. (earlier) voxel_deduplicate replaces random sub-sampling in the fallback path.
+Maillon 4 — capture réelle (NOUVEAU)
+    Quand bridge et capture_fn sont fournis, la boucle appelle capture_fn()
+    après chaque navigation pour obtenir RGB-D + pose depuis TIAGo.
+    La frame est convertie en .pt via integrate_capture() et chargée comme
+    current_frame à l'itération suivante.
+    En mode simulation (bridge=None ou capture_fn=None), process_simulation_frame()
+    lit les frames de synthèse depuis le disque, exactement comme l'original.
 
-  3. (Maillon 4 — partial) When bridge is provided, navigation to the next pose is
-     executed via MagicianTiagoBridge.execute_goal(). update_camera() is called only
-     on success, so a failed navigation does not mark the pose as visited.
-     Capture (capture_rgbd_with_pose_fk → tsdf.integrate → png_depth_to_pt) is NOT YET
-     wired — process_current_frame() still reads simulation frames. Completing Maillon 4
-     requires moving the capture into this loop and replacing process_current_frame().
+Maillon 5 — reconstruction TSDF (existant)
+    Quand tsdf est fourni, fill_surface_scene est alimenté par
+    tsdf.extract_point_cloud() au lieu de voxel_deduplicate(full_pc).
 
-Original function: compute_magician_trajectory
-This function:     compute_magician_trajectory_tiago
+Refactoring interne
+    process_current_frame() est décomposé en :
+    - _process_frame()            : traitement commun depth → point cloud
+    - process_simulation_frame()  : charge la frame de synthèse (camera.n_frames_captured)
+    - process_real_frame()        : charge un .pt capturé sur le robot
+
+─────────────────────────────────────────────────────────────────────────────
+ARCHITECTURE DE LA BOUCLE (mode réel)
+─────────────────────────────────────────────────────────────────────────────
+
+    # Avant la boucle
+    result₀ = capture_fn(None)               ← capture à la position initiale
+    pt_path = integrate_capture(result₀, …)  ← TSDF + .pt
+
+    # Itération pose_i
+    frame_data = process_real_frame(pt_path)  ← charge le .pt courant
+    … mise à jour scène MAGICIAN …
+    … beam search → next_pose …
+    ok = bridge.execute_goal(next_pose)       ← navigation
+    if ok:
+        camera.update_camera(next_idx)
+        result = capture_fn(bridge.last_goal.head_tilt_rad)
+        pt_path = integrate_capture(result, …)  ← prête pour pose_i+1
+
+─────────────────────────────────────────────────────────────────────────────
+USAGE
+─────────────────────────────────────────────────────────────────────────────
+
+    from tiago_integration import compute_magician_trajectory_tiago
+    from tiago_integration.capture_provider import (
+        RobotCaptureProvider, CameraIntrinsics,
+    )
+    from tiago_integration.testing import FakeNavigationBridge
+    from tiago_integration.tsdf_fusion import TSDFFusion
+
+    # Production
+    bridge     = MagicianTiagoBridge(client)
+    capture_fn = RobotCaptureProvider(client)
+    tsdf       = TSDFFusion(x_min=settings.scene.x_min, x_max=settings.scene.x_max)
+
+    # Dry run
+    bridge     = FakeNavigationBridge()
+    capture_fn = ScanLogCaptureProvider('output_scan/…/scan_log.json')
+    tsdf       = TSDFFusion(…)
+
+    results = compute_magician_trajectory_tiago(
+        params, macarons, camera, gt_scene, surface_scene,
+        proxy_scene, covered_scene, mesh=None, intersector=None,
+        device=device, settings=settings,
+        tsdf=tsdf, bridge=bridge, capture_fn=capture_fn,
+        camera_intrinsics=CameraIntrinsics(),
+        output_dir='output_tiago_planning',
+    )
 """
 
-import sys
-import os
+from __future__ import annotations
 
-# Make the repo root importable when this file is run or imported standalone.
+import os
+import sys
+from typing import TYPE_CHECKING, Optional
+
+# Rendre la racine du repo importable quand ce fichier est exécuté seul.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import torch
-from macarons.utility.macarons_utils import *          # fill_surface_scene, get_camera_RT, etc.
-from macarons.utility.magician_utils import *           # line_segment_*, etc.
+from macarons.utility.macarons_utils import *          # fill_surface_scene, get_camera_RT, …
+from macarons.utility.magician_utils import *           # line_segment_*, …
 from macarons.utility.gaussian_utils import convert_camera_from_pytorch3d_to_gs
-from macarons.testers.magician_planning import (        # helpers defined in the original file
+from macarons.testers.magician_planning import (
     render_gaussian_depth,
     update_gaussian_colors_from_novelty,
     load_current_frame_perfect_depth,
@@ -38,105 +97,202 @@ from macarons.testers.magician_planning import (        # helpers defined in the
 )
 from tiago_integration.tsdf_fusion import voxel_deduplicate
 
+if TYPE_CHECKING:
+    from tiago_integration.capture_provider import CaptureFn, CameraIntrinsics
+    from tiago_integration.tsdf_fusion import TSDFFusion
+
+
+# =============================================================================
+# Point d'entrée principal
+# =============================================================================
 
 def compute_magician_trajectory_tiago(
-    params, macarons, camera, gt_scene, surface_scene,
-    proxy_scene, covered_scene, mesh, intersector, device, settings,
-    test_resolution=0.05, use_perfect_depth_map=False,
-    compute_collision=False,
-    tsdf=None,
+    params,
+    macarons,
+    camera,
+    gt_scene,
+    surface_scene,
+    proxy_scene,
+    covered_scene,
+    mesh,
+    intersector,
+    device,
+    settings,
+    # ── Paramètres originaux optionnels ──────────────────────────────────────
+    test_resolution: float = 0.05,
+    use_perfect_depth_map: bool = False,
+    compute_collision: bool = False,
+    # ── Paramètres TIAGo ─────────────────────────────────────────────────────
+    tsdf: Optional["TSDFFusion"] = None,
     bridge=None,
+    capture_fn: Optional["CaptureFn"] = None,
+    camera_intrinsics: Optional["CameraIntrinsics"] = None,
+    output_dir: str = "output_tiago_planning",
 ):
     """
-    Drop-in replacement for compute_magician_trajectory adapted for TIAGo.
+    Remplaçant drop-in de compute_magician_trajectory adapté pour TIAGo.
 
-    Differences vs the original (macarons/testers/magician_planning.py):
+    Args
+    ----
+    tsdf : TSDFFusion (optionnel).
+        Si fourni, fill_surface_scene est alimenté par tsdf.extract_point_cloud()
+        (Maillon 5) plutôt que par voxel_deduplicate(full_pc).
 
-    1. Surface reconstruction source (Maillon 5):
-       - If tsdf is provided: fill_surface_scene is fed from tsdf.extract_point_cloud(),
-         the TSDF volume built from real RGB-D frames. Points are in ROS map frame
-         (metres) and scaled by scene_scale_factor to MAGICIAN internal units.
-         Axis permutation ROS→MAGICIAN is pending calibration (see CONVENTIONS.md).
-       - If tsdf=None (default, simulation): falls back to voxel_deduplicate(full_pc),
-         a spatially uniform downsampling of the accumulated point cloud. This replaces
-         the random sub-sampling that was the quality bottleneck in the original.
+    bridge : MagicianTiagoBridge ou FakeNavigationBridge (optionnel).
+        Si fourni, navigate le robot réel (ou simule) vers chaque pose planifiée
+        (Maillon 1+2).  update_camera() n'est appelé que si la navigation réussit.
+        Si None : fallback simulation (camera.capture_image(mesh)).
 
-    2. camera.capture_image(mesh) — Maillon 4, partially wired:
-       Navigation is now conditioned on bridge (see Args). Capture is NOT YET replaced —
-       process_current_frame() still reads simulation frames from disk. In real deployment
-       this will raise an error unless Maillon 4 capture is wired before calling this
-       function. Full Maillon 4: capture_rgbd_with_pose_fk() → tsdf.integrate() →
-       png_depth_to_pt(). See TIAGO_INTEGRATION.md Maillon 4.
+    capture_fn : CaptureFn (optionnel).
+        Callable retournant un CaptureResult depuis la position courante du robot.
+        Doit être fourni conjointement avec bridge et camera_intrinsics.
+        Si None : la capture simulation (process_simulation_frame) est utilisée.
+        Exemple : RobotCaptureProvider(client) ou ScanLogCaptureProvider(path).
 
-    3. gt_scene.scene_coverage() — real deployment limitation:
-       Uses a ground-truth mesh that does not exist in real deployment. This metric
-       must be disabled or replaced by a proxy (e.g. TSDF voxel count).
-       See TIAGO_INTEGRATION.md section "Ce qui n'est pas encore assez précis".
+    camera_intrinsics : CameraIntrinsics (optionnel).
+        Requis si capture_fn est fourni.  Utilisé pour construire l'extrinsique
+        open3d pour TSDFFusion et pour png_depth_to_pt.
 
-    Args:
-        tsdf:   TSDFFusion instance (optional). When provided, surface reconstruction
-                uses the TSDF volume instead of the accumulated point cloud.
-        bridge: MagicianTiagoBridge instance (optional). When provided, the function
-                navigates the real robot to each planned pose via execute_goal().
-                update_camera() is called only if navigation succeeds — a failed
-                navigation leaves the pose unmarked so MAGICIAN can retry it.
-                When None (default), simulation fallback is used (capture_image on mesh).
-        All other arguments are identical to compute_magician_trajectory.
+    output_dir : str
+        Répertoire où les fichiers .pt intermédiaires sont écrits (mode réel).
+        Créé automatiquement.  Défaut : 'output_tiago_planning/'.
 
-    Returns:
-        Identical to compute_magician_trajectory.
+    Tous les autres arguments sont identiques à compute_magician_trajectory.
+
+    Returns
+    -------
+    Même tuple que compute_magician_trajectory :
+        (coverage_evolution, X_cam_history, V_cam_history,
+         full_pc, full_pc_colors, full_pc_idx)
     """
+
+    # ── Validation des arguments TIAGo ────────────────────────────────────────
+    _use_real_capture = (bridge is not None) and (capture_fn is not None)
+    if _use_real_capture and camera_intrinsics is None:
+        raise ValueError(
+            "camera_intrinsics est requis quand capture_fn est fourni.  "
+            "Passer une instance CameraIntrinsics (valeurs Orbbec Astra S par défaut)."
+        )
 
     macarons.eval()
 
-    # compute scene_scales
+    # ── Échelle de la scène (pour beam search et seuils) ──────────────────────
     scene_bbox_x = settings.scene.x_max[0] - settings.scene.x_min[0]
     scene_bbox_y = settings.scene.x_max[1] - settings.scene.x_min[1]
     scene_bbox_z = settings.scene.x_max[2] - settings.scene.x_min[2]
-    scene_scale = (scene_bbox_x + scene_bbox_y + scene_bbox_z) / 3.0
-    print(f"Scene scale computed: {scene_scale:.2f} (bbox: x={scene_bbox_x:.2f}, y={scene_bbox_y:.2f}, z={scene_bbox_z:.2f})")
+    scene_scale  = (scene_bbox_x + scene_bbox_y + scene_bbox_z) / 3.0
+    print(
+        f"Scene scale computed: {scene_scale:.2f} "
+        f"(bbox: x={scene_bbox_x:.2f}, y={scene_bbox_y:.2f}, z={scene_bbox_z:.2f})"
+    )
 
-    full_pc = torch.zeros(0, 3, device=device)
-    full_pc_colors = torch.zeros(0, 3, device=device)
-    full_pc_idx = torch.zeros(0, 1, device=device)
+    # ── Accumulateurs ─────────────────────────────────────────────────────────
+    full_pc         = torch.zeros(0, 3, device=device)
+    full_pc_colors  = torch.zeros(0, 3, device=device)
+    full_pc_idx     = torch.zeros(0, 1, device=device)
     coverage_evolution = []
     pose_i = 0
 
-    def process_current_frame():
-        current_frame = load_current_frame_perfect_depth(camera, device)
-        depth, mask, error_mask, R, T = apply_perfect_depth_simple(current_frame, device)
+    # ── Fermetures partagées ──────────────────────────────────────────────────
 
+    def _process_frame(depth, mask, error_mask, rgb, R, T):
+        """
+        Traitement commun depth → point cloud + distances proxy.
+
+        Partagé par process_simulation_frame() et process_real_frame().
+        """
         fov_camera = camera.get_fov_camera_from_RT(R_cam=R, T_cam=T)
-        X_cam = fov_camera.get_camera_center()
+        X_cam      = fov_camera.get_camera_center()
 
         part_pc, part_pc_features = camera.compute_partial_point_cloud(
-            depth=depth, mask=(mask * error_mask).bool(), images=current_frame['rgb'],
-            fov_cameras=fov_camera,
-            gathering_factor=params.gathering_factor * 2,
-            fov_range=params.sensor_range,
+            depth           = depth,
+            mask            = (mask * error_mask).bool(),
+            images          = rgb,
+            fov_cameras     = fov_camera,
+            gathering_factor= params.gathering_factor * 2,
+            fov_range       = params.sensor_range,
         )
 
         fov_proxy_points, fov_proxy_mask = camera.get_points_in_fov(
-            proxy_scene.proxy_points, return_mask=True,
-            fov_camera=None, fov_range=params.sensor_range,
+            proxy_scene.proxy_points,
+            return_mask = True,
+            fov_camera  = None,
+            fov_range   = params.sensor_range,
         )
 
         sgn_dists = None
         if fov_proxy_mask.any():
             sgn_dists = camera.get_signed_distance_to_depth_maps(
-                pts=fov_proxy_points, depth_maps=depth,
-                mask=mask, fov_camera=None,
+                pts       = fov_proxy_points,
+                depth_maps= depth,
+                mask      = mask,
+                fov_camera= None,
             )
 
         return {
-            'part_pc': part_pc,
-            'part_pc_features': part_pc_features,
-            'fov_proxy_points': fov_proxy_points,
-            'fov_proxy_mask': fov_proxy_mask,
-            'sgn_dists': sgn_dists,
-            'X_cam': X_cam,
-            'current_frame': current_frame,
+            'part_pc'          : part_pc,
+            'part_pc_features' : part_pc_features,
+            'fov_proxy_points' : fov_proxy_points,
+            'fov_proxy_mask'   : fov_proxy_mask,
+            'sgn_dists'        : sgn_dists,
+            'X_cam'            : X_cam,
         }
+
+    def process_simulation_frame():
+        """Charge et traite la dernière frame de synthèse (camera.n_frames_captured)."""
+        current_frame = load_current_frame_perfect_depth(camera, device)
+        depth, mask, error_mask, R, T = apply_perfect_depth_simple(
+            current_frame, device
+        )
+        return _process_frame(depth, mask, error_mask, current_frame['rgb'], R, T)
+
+    def process_real_frame(pt_path: str):
+        """
+        Charge et traite un fichier .pt produit par integrate_capture().
+
+        Le fichier .pt contient : rgb (1,H,W,3), zbuf (1,H,W,1), mask (1,H,W,1),
+        R (1,3,3), T (1,3), zfar — exactement le format de camera.capture_image().
+        Pour la vraie donnée, tous les pixels valides (mask=True) sont considérés
+        fiables → error_mask = mask (pas de masque d'erreur GT).
+        """
+        frame = torch.load(pt_path, map_location=device, weights_only=False)
+        depth      = frame['zbuf'].to(device)   # (1, H, W, 1)
+        mask       = frame['mask'].to(device)   # (1, H, W, 1) bool
+        error_mask = mask.clone()               # confiance totale sur les pixels valides
+        rgb        = frame['rgb'].to(device)    # (1, H, W, 3)
+        R          = frame['R'].to(device)      # (1, 3, 3)
+        T          = frame['T'].to(device)      # (1, 3)
+        return _process_frame(depth, mask, error_mask, rgb, R, T)
+
+    # ── Capture initiale (mode réel) ──────────────────────────────────────────
+    #
+    # On capture à la position de départ avant d'entrer dans la boucle.
+    # head_tilt_rad=None : pas de gate de stabilisation (position inconnue).
+
+    _current_pt: Optional[str] = None
+
+    if _use_real_capture:
+        from tiago_integration.frame_integration import integrate_capture
+        print("[Maillon4] Capture initiale à la position de départ…")
+        result0 = capture_fn(head_tilt_rad=None)
+        if result0 is None:
+            raise RuntimeError(
+                "[Maillon4] La capture initiale a échoué.  "
+                "Vérifier la connexion SSH et les topics ROS."
+            )
+        _current_pt = integrate_capture(
+            result          = result0,
+            intrinsics      = camera_intrinsics,
+            tsdf            = tsdf,
+            zfar            = camera.zfar,
+            output_dir      = output_dir,
+            frame_idx       = 0,
+            device          = device,
+            scene_scale_factor = params.scene_scale_factor,
+        )
+        print(f"[Maillon4] Frame initiale sauvegardée : {_current_pt}")
+
+    # ── Boucle principale ─────────────────────────────────────────────────────
 
     while pose_i <= params.n_poses_in_trajectory:
         if pose_i % 10 == 0:
@@ -144,107 +300,112 @@ def compute_magician_trajectory_tiago(
 
         camera.fov_camera_0 = camera.fov_camera
 
+        # ── Recompute surface ──────────────────────────────────────────────────
         if pose_i > 0 and pose_i % params.recompute_surface_every_n_loop == 0:
             if tsdf is not None:
-                # Maillon 5: feed fill_surface_scene from the TSDF reconstruction.
-                # tsdf.extract_point_cloud() returns (N, 3) in ROS map frame (metres).
-                # Multiply by scene_scale_factor to convert to MAGICIAN internal units.
-                #
-                # TODO (after axis calibration): apply ROS→MAGICIAN axis permutation.
-                #   ROS map: x forward, y left, z UP
-                #   MAGICIAN:  x horiz,  y UP,   z horiz
-                #   See CONVENTIONS.md — "Calibration axe horizontal MAGICIAN ↔ ROS".
-                print("Recomputing surface from TSDF...")
-                tsdf_pts = tsdf.extract_point_cloud()                 # (N,3) metres, ROS frame
-                tsdf_pts = tsdf_pts.to(device)
-                surface_pts = tsdf_pts * params.scene_scale_factor    # → MAGICIAN internal units
+                print("Recomputing surface from TSDF…")
+                tsdf_pts     = tsdf.extract_point_cloud()                 # (N,3) mètres
+                tsdf_pts     = tsdf_pts.to(device)
+                surface_pts  = tsdf_pts * params.scene_scale_factor       # → unités MAGICIAN
             else:
-                print("Recomputing surface (voxel-deduplicated)...")
-                surface_pts = voxel_deduplicate(full_pc, voxel_size=test_resolution)
+                print("Recomputing surface (voxel-deduplicated)…")
+                surface_pts  = voxel_deduplicate(full_pc, voxel_size=test_resolution)
 
-            fill_surface_scene(surface_scene, surface_pts,
-                               random_sampling_max_size=params.n_gt_surface_points,
-                               min_n_points_per_cell_fill=3,
-                               progressive_fill=params.progressive_fill,
-                               max_n_points_per_fill=params.max_points_per_progressive_fill)
+            fill_surface_scene(
+                surface_scene,
+                surface_pts,
+                random_sampling_max_size        = params.n_gt_surface_points,
+                min_n_points_per_cell_fill      = 3,
+                progressive_fill                = params.progressive_fill,
+                max_n_points_per_fill           = params.max_points_per_progressive_fill,
+            )
 
-        # TODO Maillon 4: in real deployment (bridge is not None), process_current_frame()
-        # reads simulation frames and will fail. Replace with: capture_rgbd_with_pose_fk()
-        # → tsdf.integrate() → png_depth_to_pt() executed at the START of each iteration
-        # (i.e. after arriving at the current pose, before beam search for the next).
-        frame_data = process_current_frame()
+        # ── Traitement de la frame courante ────────────────────────────────────
+        if _use_real_capture:
+            frame_data = process_real_frame(_current_pt)
+        else:
+            frame_data = process_simulation_frame()
 
-        # Update scene
-        part_pc_features = torch.zeros(len(frame_data['part_pc']), 1, device=device)
+        # ── Mise à jour de la scène MAGICIAN ──────────────────────────────────
+        part_pc_features = torch.zeros(
+            len(frame_data['part_pc']), 1, device=device
+        )
         covered_scene.fill_cells(frame_data['part_pc'], features=part_pc_features)
         surface_scene.fill_cells(frame_data['part_pc'], features=part_pc_features)
-        full_pc = torch.vstack((full_pc, frame_data['part_pc']))
-        full_pc_colors = torch.vstack((full_pc_colors, frame_data['part_pc_features']))
-        part_pc_idx = torch.full((frame_data['part_pc'].shape[0], 1), pose_i, device=device)
+        full_pc       = torch.vstack((full_pc,      frame_data['part_pc']))
+        full_pc_colors= torch.vstack((full_pc_colors, frame_data['part_pc_features']))
+        part_pc_idx   = torch.full(
+            (frame_data['part_pc'].shape[0], 1), pose_i, device=device
+        )
         full_pc_idx = torch.vstack((full_pc_idx, part_pc_idx))
 
         if frame_data['fov_proxy_mask'].any():
-            fov_proxy_indices = proxy_scene.get_proxy_indices_from_mask(frame_data['fov_proxy_mask'])
-            proxy_scene.fill_cells(frame_data['fov_proxy_points'],
-                                   features=fov_proxy_indices.view(-1, 1))
-
-            proxy_scene.update_proxy_view_states(
-                camera, frame_data['fov_proxy_mask'],
-                signed_distances=frame_data['sgn_dists'],
-                distance_to_surface=None,
-                X_cam=frame_data['X_cam'],
+            fov_proxy_indices = proxy_scene.get_proxy_indices_from_mask(
+                frame_data['fov_proxy_mask']
             )
-
+            proxy_scene.fill_cells(
+                frame_data['fov_proxy_points'],
+                features=fov_proxy_indices.view(-1, 1),
+            )
+            proxy_scene.update_proxy_view_states(
+                camera,
+                frame_data['fov_proxy_mask'],
+                signed_distances    = frame_data['sgn_dists'],
+                distance_to_surface = None,
+                X_cam               = frame_data['X_cam'],
+            )
             proxy_scene.update_proxy_supervision_occ(
-                frame_data['fov_proxy_mask'], frame_data['sgn_dists'],
+                frame_data['fov_proxy_mask'],
+                frame_data['sgn_dists'],
                 tol=params.carving_tolerance,
             )
             proxy_scene.update_proxy_out_of_field(frame_data['fov_proxy_mask'])
 
         surface_scene.set_all_features_to_value(value=1.)
 
-        # Compute coverage gain for evaluation.
-        # In real deployment gt_scene has no GT surface points (no mesh exists), so
-        # scene_coverage() would return coverage/0 → ZeroDivisionError.
-        # We guard against that: when n_gt_pts == 0, substitute a TSDF-based proxy
-        # (number of occupied voxels, normalised to [0, 1]) or fall back to 0.
+        # ── Couverture ────────────────────────────────────────────────────────
+        #
+        # En déploiement réel gt_scene est vide (pas de mesh GT).
+        # Quand n_gt_pts == 0, proxy métrique = fraction poses visitées / total.
         current_coverage = gt_scene.scene_coverage(
-            covered_scene, surface_epsilon=2 * test_resolution * params.scene_scale_factor,
+            covered_scene,
+            surface_epsilon=2 * test_resolution * params.scene_scale_factor,
         )
         _, n_gt_pts = current_coverage
         if n_gt_pts > 0:
             current_cov = current_coverage[0].item() if current_coverage[0] != 0. else 0.
         elif tsdf is not None:
-            # Proxy metric: fraction of camera grid positions that have been visited.
-            n_visited = len(camera.X_cam_history)
+            n_visited   = len(camera.X_cam_history)
             total_poses = (
-                settings.camera.pose_l * settings.camera.pose_w * settings.camera.pose_h
+                settings.camera.pose_l
+                * settings.camera.pose_w
+                * settings.camera.pose_h
             )
             current_cov = min(1.0, n_visited / max(total_poses, 1))
         else:
             current_cov = 0.0
+
         if pose_i % 5 == 0:
             print("==========current coverage:", current_cov)
         coverage_evolution.append(current_cov / settings.scene.visibility_ratio)
 
-        # Occupancy field prediction
+        # ── Champ de probabilité d'occupation ────────────────────────────────
         with torch.no_grad():
             X_world, view_harmonics, occ_probs = compute_scene_occupancy_probability_field(
                 params, macarons.scone, camera, surface_scene, proxy_scene, device,
             )
         filtered_X_world = X_world[occ_probs.squeeze() > 0.5]
-        n_points = filtered_X_world.shape[0]
-        gaussian_means = filtered_X_world
-        occ_values = occ_probs[occ_probs.squeeze() > 0.5]
+        n_points         = filtered_X_world.shape[0]
+        gaussian_means   = filtered_X_world
 
-        gaussian_opacities = occ_values
-        gaussian_scales = torch.ones(n_points, 3, device=device) * (0.7154 / 2)
-        gaussian_rotations = torch.tensor(
+        occ_values        = occ_probs[occ_probs.squeeze() > 0.5]
+        gaussian_opacities= occ_values
+        gaussian_scales   = torch.ones(n_points, 3, device=device) * (0.7154 / 2)
+        gaussian_rotations= torch.tensor(
             [[1, 0, 0, 0]], device=device, dtype=torch.float32
         ).repeat(n_points, 1)
-        novelty_values = torch.zeros(n_points, device=device)
-        gaussian_colors = update_gaussian_colors_from_novelty(novelty_values)
 
+        # ── Matrice K (initialisée une seule fois) ────────────────────────────
         if pose_i == 0:
             sample_X_cam = camera.X_cam_history[0].view(1, 3)
             sample_V_cam = camera.V_cam_history[0].view(1, 2)
@@ -252,44 +413,48 @@ def compute_magician_trajectory_tiago(
             sample_camera = FoVPerspectiveCameras(
                 R=R_sample, T=T_sample, zfar=camera.zfar, device=device,
             )
-            K_matrix = sample_camera.get_projection_transform().get_matrix().transpose(-1, -2)
+            K_matrix = (
+                sample_camera.get_projection_transform()
+                .get_matrix()
+                .transpose(-1, -2)
+            )
 
+        # ── Novelty historique ────────────────────────────────────────────────
         novelty_values = torch.zeros(n_points, device=device)
         history_length = len(camera.X_cam_history)
 
         for cam_idx in range(history_length):
             current_X_cam = camera.X_cam_history[cam_idx]
             current_V_cam = camera.V_cam_history[cam_idx]
-            X_cam = current_X_cam.view(1, 3)
-            V_cam = current_V_cam.view(1, 2)
-            R_cam, T_cam = get_camera_RT(X_cam, V_cam)
+            R_cam, T_cam  = get_camera_RT(
+                current_X_cam.view(1, 3), current_V_cam.view(1, 2)
+            )
             current_fov_camera = FoVPerspectiveCameras(
                 R=R_cam, T=T_cam, zfar=camera.zfar, device=device,
             )
             current_fov_camera.K = K_matrix
 
-            gs_cameras = convert_camera_from_pytorch3d_to_gs(
+            gs_cameras  = convert_camera_from_pytorch3d_to_gs(
                 current_fov_camera,
                 height=camera.image_height,
-                width=camera.image_width,
+                width =camera.image_width,
                 device=device,
             )
             gs_camera = gs_cameras[0]
 
             with torch.no_grad():
                 rendered_depth, _ = render_gaussian_depth(
-                    gaussian_means=gaussian_means,
-                    gaussian_opacities=gaussian_opacities,
-                    gaussian_scales=gaussian_scales,
-                    gaussian_rotations=gaussian_rotations,
-                    gaussian_colors=gaussian_colors,
-                    gs_camera=gs_camera,
-                    device=device,
-                    bg_color=torch.tensor([1.0, 1.0, 1.0], device=device),
-                    kernel_size=0.01,
+                    gaussian_means     = gaussian_means,
+                    gaussian_opacities = gaussian_opacities,
+                    gaussian_scales    = gaussian_scales,
+                    gaussian_rotations = gaussian_rotations,
+                    gaussian_colors    = update_gaussian_colors_from_novelty(novelty_values),
+                    gs_camera          = gs_camera,
+                    device             = device,
+                    bg_color           = torch.tensor([1., 1., 1.], device=device),
+                    kernel_size        = 0.01,
                 )
-                current_depth_map = rendered_depth[0]
-
+                current_depth_map    = rendered_depth[0]
                 current_visible_mask = camera.check_point_visibility_from_depth(
                     filtered_X_world, current_fov_camera, current_depth_map,
                     depth_tolerance=1.0,
@@ -298,52 +463,50 @@ def compute_magician_trajectory_tiago(
 
         print(f"historical: {novelty_values.sum().item()}/{n_points}")
 
-        # Beam Search
-        remaining_steps = params.n_poses_in_trajectory + 1 - history_length
+        # ── Beam Search ───────────────────────────────────────────────────────
+        remaining_steps  = params.n_poses_in_trajectory + 1 - history_length
         print(f"Beam search remain: {remaining_steps} steps")
 
         initial_pose_idx = camera.cam_idx
         beams = [{
-            'trajectory': [],
-            'novelty_values': novelty_values.clone(),
-            'score': novelty_values.sum().item(),
+            'trajectory'         : [],
+            'novelty_values'     : novelty_values.clone(),
+            'score'              : novelty_values.sum().item(),
             'total_coverage_gain': 0.0,
-            'current_pose_idx': initial_pose_idx,
+            'current_pose_idx'   : initial_pose_idx,
         }]
 
         beam_width = params.beam_width
         for bs_i in range(params.beam_steps):
             print(f"Beam search step {bs_i + 1}/{params.beam_steps}")
-
             all_candidates = []
 
             for beam in beams:
                 neighbor_indices = camera.get_neighboring_poses(
                     pose_idx=beam['current_pose_idx'],
                 )
-                valid_neighbors = camera.get_valid_neighbors(
+                valid_neighbors  = camera.get_valid_neighbors(
                     neighbor_indices=neighbor_indices, mesh=mesh,
                 )
 
                 rendering_candidate = []
-                idx_candidate = []
+                idx_candidate       = []
 
                 current_pose, _ = camera.get_pose_from_idx(beam['current_pose_idx'])
                 X_current, _, _ = camera.get_camera_parameters_from_pose(current_pose)
-                current_loc = X_current[0].cpu().numpy()
+                current_loc     = X_current[0].cpu().numpy()
 
                 for row in valid_neighbors:
                     neighbor_pose, _ = camera.get_pose_from_idx(row)
-                    X_neighbor, V_neighbor, fov_neighbor = camera.get_camera_parameters_from_pose(
-                        neighbor_pose,
+                    X_neighbor, V_neighbor, fov_neighbor = (
+                        camera.get_camera_parameters_from_pose(neighbor_pose)
                     )
                     target_loc = X_neighbor[0].cpu().numpy()
 
                     if bs_i == 0:
-                        # Skip poses where the straight path crosses the mesh.
-                        # In real deployment intersector is None (no mesh), so we
-                        # conservatively allow all poses and rely on occupied_pose.pt
-                        # + MoveBase obstacle avoidance instead.
+                        # Filtrage par intersection mesh (ou pas d'intersector
+                        # en déploiement réel — on autorise toutes les poses,
+                        # MoveBase gère les obstacles physiques).
                         if intersector is not None and line_segment_mesh_intersection(
                             current_loc, target_loc, intersector
                         ):
@@ -357,52 +520,47 @@ def compute_magician_trajectory_tiago(
                     rendering_candidate.append(fov_neighbor)
                     idx_candidate.append(row)
 
-                if len(rendering_candidate) == 0:
+                if not rendering_candidate:
                     continue
 
                 for j, pose_idx in enumerate(idx_candidate):
-                    fov_camera = rendering_candidate[j]
-                    fov_camera.K = K_matrix
+                    fov_camera        = rendering_candidate[j]
+                    fov_camera.K      = K_matrix
+                    current_novelty   = beam['novelty_values']
+                    gaussian_colors   = update_gaussian_colors_from_novelty(current_novelty)
 
                     gs_cameras = convert_camera_from_pytorch3d_to_gs(
                         fov_camera,
                         height=camera.image_height,
-                        width=camera.image_width,
+                        width =camera.image_width,
                         device=device,
                     )
                     gs_camera = gs_cameras[0]
 
-                    current_novelty = beam['novelty_values']
-                    gaussian_colors = update_gaussian_colors_from_novelty(current_novelty)
-
                     with torch.no_grad():
                         rendered_depth, rendered_image = render_gaussian_depth(
-                            gaussian_means=gaussian_means,
-                            gaussian_opacities=gaussian_opacities,
-                            gaussian_scales=gaussian_scales,
-                            gaussian_rotations=gaussian_rotations,
-                            gaussian_colors=gaussian_colors,
-                            gs_camera=gs_camera,
-                            device=device,
-                            bg_color=torch.tensor([1.0, 1.0, 1.0], device=device),
-                            kernel_size=0.01,
+                            gaussian_means     = gaussian_means,
+                            gaussian_opacities = gaussian_opacities,
+                            gaussian_scales    = gaussian_scales,
+                            gaussian_rotations = gaussian_rotations,
+                            gaussian_colors    = gaussian_colors,
+                            gs_camera          = gs_camera,
+                            device             = device,
+                            bg_color           = torch.tensor([1., 1., 1.], device=device),
+                            kernel_size        = 0.01,
                         )
-                        depth_map = rendered_depth[0]
-
-                        visible_mask = camera.check_point_visibility_from_depth(
+                        depth_map         = rendered_depth[0]
+                        visible_mask      = camera.check_point_visibility_from_depth(
                             filtered_X_world, fov_camera, depth_map, depth_tolerance=1.0,
                         )
-
-                        valid_depth_mask = depth_map > 0
-                        rgb_image = rendered_image
-                        grayscale = rgb_image.mean(dim=0)
-
-                        depth_threshold = scene_scale / 2.0
+                        valid_depth_mask  = depth_map > 0
+                        grayscale         = rendered_image.mean(dim=0)
+                        depth_threshold   = scene_scale / 2.0
 
                         if valid_depth_mask.any():
-                            nb_observed_pts_per_pixel = (depth_map / depth_threshold) ** 2
-                            depth_weight = nb_observed_pts_per_pixel.clamp_max(1.0)
-                            coverage_gain = (
+                            nb_obs_per_pixel = (depth_map / depth_threshold) ** 2
+                            depth_weight     = nb_obs_per_pixel.clamp_max(1.0)
+                            coverage_gain    = (
                                 grayscale * depth_weight * valid_depth_mask.float()
                             ).sum().item()
                         else:
@@ -411,53 +569,83 @@ def compute_magician_trajectory_tiago(
                         new_novelty = current_novelty.clone()
                         new_novelty[visible_mask] = 1.0
 
-                        new_total_coverage_gain = beam['total_coverage_gain'] + coverage_gain
-
                         all_candidates.append({
-                            'trajectory': beam['trajectory'] + [pose_idx],
-                            'novelty_values': new_novelty,
-                            'coverage_gain': coverage_gain,
-                            'total_coverage_gain': new_total_coverage_gain,
-                            'current_pose_idx': pose_idx,
+                            'trajectory'          : beam['trajectory'] + [pose_idx],
+                            'novelty_values'      : new_novelty,
+                            'coverage_gain'       : coverage_gain,
+                            'total_coverage_gain' : beam['total_coverage_gain'] + coverage_gain,
+                            'current_pose_idx'    : pose_idx,
                         })
 
-            if len(all_candidates) == 0:
+            if not all_candidates:
                 print("No valid candidates found!")
                 break
 
             all_candidates.sort(key=lambda x: x['total_coverage_gain'], reverse=True)
             beams = all_candidates[:beam_width]
-            print(f"Top {min(beam_width, len(all_candidates))} beams selected from {len(all_candidates)} candidates")
+            print(
+                f"Top {min(beam_width, len(all_candidates))} beams "
+                f"from {len(all_candidates)} candidates"
+            )
 
-        if len(beams) > 0:
-            best_beam = beams[0]
-            best_trajectory = best_beam['trajectory']
-        else:
+        if not beams:
             print("No valid trajectory found!")
             break
 
-        next_idx = best_trajectory[0]
-        next_pose, _ = camera.get_pose_from_idx(next_idx)
+        best_trajectory = beams[0]['trajectory']
+        next_idx        = best_trajectory[0]
+        next_pose, _    = camera.get_pose_from_idx(next_idx)
         print(f"move one step: pose_idx = {next_idx}")
 
+        # ── Navigation + capture ──────────────────────────────────────────────
         if bridge is not None:
-            # Real TIAGo deployment — Maillon 4 (navigation wired, capture TODO).
             success = bridge.execute_goal(tuple(next_pose.cpu().numpy()))
+
             if success:
                 camera.update_camera(next_idx)
-                # TODO Maillon 4: capture_rgbd_with_pose_fk() → tsdf.integrate() → png_depth_to_pt()
+
+                if _use_real_capture:
+                    head_tilt = (
+                        bridge.last_goal.head_tilt_rad
+                        if bridge.last_goal is not None
+                        else None
+                    )
+                    result = capture_fn(head_tilt_rad=head_tilt)
+                    if result is not None:
+                        from tiago_integration.frame_integration import integrate_capture
+                        _current_pt = integrate_capture(
+                            result          = result,
+                            intrinsics      = camera_intrinsics,
+                            tsdf            = tsdf,
+                            zfar            = camera.zfar,
+                            output_dir      = output_dir,
+                            frame_idx       = pose_i + 1,
+                            device          = device,
+                            scene_scale_factor = params.scene_scale_factor,
+                        )
+                        print(f"[Maillon4] Frame {pose_i+1} sauvegardée : {_current_pt}")
+                    else:
+                        print(
+                            f"[Maillon4] Capture échouée à la pose {pose_i+1} — "
+                            "réutilisation de la frame précédente."
+                        )
             else:
-                print(f"[Maillon4] Navigation failed for pose {next_idx.tolist()} — not marked visited.")
+                print(
+                    f"[Maillon4] Navigation échouée pour la pose {next_idx} — "
+                    "non marquée visitée, beam search tentera une autre pose."
+                )
+
         else:
-            # Simulation fallback.
+            # Fallback simulation : interpolation + capture via mesh.
             interpolation_step = 1
-            for i in range(camera.n_interpolation_steps):
+            for _ in range(camera.n_interpolation_steps):
                 camera.update_camera(next_idx, interpolation_step=interpolation_step)
                 camera.capture_image(mesh)
                 interpolation_step += 1
 
         pose_i += 1
 
+    # ── Résultat ──────────────────────────────────────────────────────────────
     print("Coverage Evolution:", coverage_evolution)
 
     return (

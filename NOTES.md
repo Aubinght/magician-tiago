@@ -29,21 +29,27 @@ Le projet adapte MAGICIAN pour un robot TIAGo réel. Le code MAGICIAN original n
 
 ```
 tiago_integration/
-├── tsdf_fusion.py                    — TSDFFusion (GPU/CPU), voxel_deduplicate
-├── rtabmap_pose.py                   — RtabmapPoseWrapper (TF → extrinsèque 4×4)
+├── __init__.py                       — Exports publics du package
 ├── magician_planning_tiago.py        — compute_magician_trajectory_tiago (drop-in)
-├── depth_conversion.py               — PNG uint16 → format .pt MAGICIAN (Maillon 3)
+│                                       Maillon 4 complet (2026-05-16)
+├── capture_provider.py               — CaptureResult, CaptureFn, CameraIntrinsics,
+│                                       RobotCaptureProvider, ScanLogCaptureProvider
+├── frame_integration.py              — integrate_capture() : CaptureResult → TSDF + .pt
+├── testing.py                        — FakeNavigationBridge (dry run / CI)
+├── tsdf_fusion.py                    — TSDFFusion (GPU/CPU), voxel_deduplicate
+├── rtabmap_pose.py                   — RtabmapPoseWrapper (TF → extrinsèque 4×4 + R/T PyTorch3D)
+├── depth_conversion.py               — png_depth_to_pt() : PNG uint16 → format .pt MAGICIAN
 ├── room_settings_generator.py        — Génère settings.json scène réelle
-├── test_tsdf_fusion.py
-├── __init__.py
+├── room_scan_manual.py               — Scan manuel REPL → scan_log.json
 └── RTAB_MAP_fusion/
-    ├── test_tsdf_fusion_reel_RTABMAP.py       — TSDF pur, sans ICP
-    ├── test_tsdf_fusion_reel_RTABMAP_colored_icp.py  — prototype comparatif
-    └── fusion_cicp.py                         — *** pipeline de production ***
+    ├── fusion_cicp.py                — *** pipeline de production Colored ICP ***
+    ├── test_tsdf_fusion_reel_RTABMAP.py
+    └── test_tsdf_fusion_reel_RTABMAP_colored_icp.py
 
 tiago_commandes/
 ├── main.py                           — REPL principal (SSH + commandes interactives)
-├── magician_bridge.py                — Maillons 1 et 2 (navigate_to + conversion goal)
+├── magician_bridge.py                — Maillons 1 et 2 (navigate_to, conversion goal,
+│                                       MagicianTiagoBridge avec last_goal)
 ├── calibration_wizard.py             — Wizard interactif de calibration
 ├── tiago_controller/
 │   ├── client.py                     — TiagoClient (SSH/SFTP via paramiko)
@@ -51,8 +57,8 @@ tiago_commandes/
 │   │   ├── movement.py               — MovementController (cmd_vel, goto_safe, set_pose)
 │   │   └── exploration.py            — ExplorationManager
 │   └── perception/
-│       ├── camera.py                 — CameraInterface (capture_image, capture_rgbd)
-│       ├── capture_pose.py           — capture_rgbd_with_pose()
+│       ├── camera.py                 — CameraInterface
+│       ├── capture_pose.py           — capture_rgbd_with_pose() (legacy)
 │       └── perception.py             — SceneReconstructor (placeholder)
 └── telecommande/
     └── capture_rgbd_pose.py          — capture_rgbd_with_pose_fk() ← méthode par défaut
@@ -63,6 +69,8 @@ tools/
 ├── correct_and_refuse.py             — Correction poses par détection sol + re-fusion
 └── generate_video.py
 
+run_dry_run.py                        — Dry run complet (FakeNavigationBridge + ScanLog)
+
 data/scenes/tiago_room/
 ├── settings.json                     — Bornes pièce (4×2.5×6 m), grilles, start pos
 ├── occupied_pose.pt                  — 70 poses, toutes libres
@@ -71,18 +79,26 @@ configs/test/test_tiago_room_config.json
 
 ---
 
-## 3. État des maillons (2026-05-14)
+## 3. État des maillons (2026-05-16)
 
 | Maillon | Description | État |
 |---|---|---|
 | **1** | `navigate_to(x, y, theta)` → bool | **Implémenté** — `magician_bridge.py` |
 | **2** | Conversion goal MAGICIAN → commande TIAGo | **Implémenté + calibré** (2026-05-13) |
 | **3** | Conversion depth PNG → format .pt MAGICIAN | **Implémenté** — `depth_conversion.py` |
-| **4** | Remplacement `camera.capture_image(mesh)` | **Partiel** — navigation branchée, capture réelle à câbler |
+| **4** | Capture réelle dans la boucle MAGICIAN | **Implémenté** (2026-05-16) — `capture_provider.py` + `frame_integration.py` + `magician_planning_tiago.py` |
 | **5** | Branchement TSDF → `fill_surface_scene` | **Implémenté** — `magician_planning_tiago.py` |
 | **FK** | Pose caméra robuste (stabilisation tête + FK explicite) | **Implémenté** (2026-05-14) |
 
-**Priorité actuelle : Maillon 4 (capture)** — dans `compute_magician_trajectory_tiago`, remplacer `process_current_frame()` (simulation) par `capture_rgbd_with_pose_fk → tsdf.integrate → png_depth_to_pt`.
+**Priorité actuelle : dry run** — valider Maillon 4 sur données enregistrées avant test robot réel.
+
+```bash
+conda activate cloudspace
+python tiago_integration/run_dry_run.py \
+  --scan_log output_scan/13_05_20h40/scan_log.json \
+  --output_dir output_dry_run/ \
+  --n_poses 5
+```
 
 ---
 
@@ -104,6 +120,78 @@ head_tilt    = HEAD_TILT_SIGN × deg2rad(elev_deg)  # HEAD_TILT_SIGN = -1
 
 ### `MagicianTiagoBridge(client)`
 Agrège les fonctions. `bridge.execute_goal(magician_pose)` → navigate_to + set_head_tilt.
+
+**Attribut `last_goal`** (ajouté 2026-05-16) : après chaque `execute_goal()`, `bridge.last_goal` contient le `TiagoGoal` exécuté. Permet à `compute_magician_trajectory_tiago` de récupérer `head_tilt_rad` pour le gate de stabilisation de la capture suivante.
+
+---
+
+## 4b. Maillon 4 — Capture réelle dans la boucle MAGICIAN (2026-05-16)
+
+### Architecture
+
+```
+AVANT LA BOUCLE
+  capture_fn(None)                        ← ScanLogCaptureProvider ou RobotCaptureProvider
+      → CaptureResult {rgb_path, depth_path, translation, quaternion}
+      → integrate_capture()
+          → RtabmapPoseWrapper.get_pytorch3d_RT()  → R, T  (pour .pt)
+          → RtabmapPoseWrapper.get_extrinsic()     → extrinsic_4x4  (pour TSDF)
+          → TSDFFusion.integrate()
+          → png_depth_to_pt()  → frame_0000.pt
+
+ITÉRATION i
+  process_real_frame(frame_i.pt)          ← torch.load + extraction depth/RGB/R/T
+  _process_frame()                        ← compute_partial_point_cloud + proxy
+  … mise à jour scène MAGICIAN …
+  … beam search → next_pose …
+  bridge.execute_goal(next_pose)          ← navigation (ou FakeNavigationBridge)
+  if success:
+      camera.update_camera(next_idx)
+      capture_fn(bridge.last_goal.head_tilt_rad)  → CaptureResult
+      integrate_capture()  → frame_i+1.pt         ← prête pour itération i+1
+```
+
+### Modules et rôles
+
+| Module | Classe / Fonction | Rôle |
+|---|---|---|
+| `capture_provider.py` | `CaptureResult` | TypedDict : translation, quaternion, rgb_path, depth_path, head_joints, pose_source |
+| `capture_provider.py` | `CaptureFn` | Protocol (callable) que doit respecter tout provider |
+| `capture_provider.py` | `CameraIntrinsics` | Dataclass intrinsèques Orbbec Astra S (fx=521.82, fy=521.83, cx=331.75, cy=236.73) |
+| `capture_provider.py` | `RobotCaptureProvider` | Production : wraps `capture_rgbd_with_pose_fk()` |
+| `capture_provider.py` | `ScanLogCaptureProvider` | Dry run : replay séquentiel depuis `scan_log.json` |
+| `frame_integration.py` | `integrate_capture()` | CaptureResult → `TSDFFusion.integrate()` + `png_depth_to_pt()` → .pt path |
+| `testing.py` | `FakeNavigationBridge` | Test double : `execute_goal()` retourne True sans SSH, expose `last_goal` |
+| `rtabmap_pose.py` | `get_pytorch3d_RT(device)` | Extrait R (1,3,3) et T (1,3) en convention PyTorch3D depuis translation+quaternion |
+
+### Convention PyTorch3D pour R, T
+
+PyTorch3D utilise la convention row-vector : `X_view = X_world @ R + T`.
+Donc `R = R_wc` (rotation caméra→monde = `cam_in_world[:3,:3]`) et `T = extrinsic[:3,3]` (= `–R_cw @ position_monde`).
+
+```python
+cam_in_world = pose_to_matrix(translation, quaternion)
+extrinsic    = invert_transform(cam_in_world)
+R_pytorch3d  = cam_in_world[:3, :3]   # R_wc
+T_pytorch3d  = extrinsic[:3, 3]       # –R_cw @ t_world
+```
+
+### Mode simulation (inchangé)
+
+Quand `bridge=None` ou `capture_fn=None`, la boucle est **identique à l'originale** :
+`process_simulation_frame()` → `load_current_frame_perfect_depth()` + `camera.capture_image(mesh)`.
+
+### Dry run
+
+```bash
+conda activate cloudspace
+python tiago_integration/run_dry_run.py \
+  --scan_log output_scan/13_05_20h40/scan_log.json \
+  --output_dir output_dry_run/ \
+  --n_poses 5
+```
+
+Résultat : `output_dry_run/dry_run_summary.json` + fichiers `frame_NNNN.pt` + TSDF intégré.
 
 ---
 
@@ -291,6 +379,74 @@ Pipeline : RANSAC sol global → correction Z + pitch/roll par frame (si écart 
 |---|---|
 | `m2_demo` | Affiche la table de conversion Maillon 2 |
 | `m2_goto X Y Z elev azim` | Exécute un goal MAGICIAN sur TIAGo |
+
+---
+
+## 16. Setup machine Linux GPU (tiago-Alienware-m15) — 2026-05-16
+
+### Configuration matérielle
+| Composant | Valeur |
+|---|---|
+| GPU | NVIDIA GeForce RTX 2070 (8 GB VRAM, compute 7.5 — Turing) |
+| CUDA driver | 595.58.03 (CUDA 13.2) |
+| OS | Ubuntu Linux, kernel 7.0.0-14-generic |
+| Conda env principal | `cloudspace` (Python 3.9) |
+
+### Stack Python validée pour `test_magician_planning.py`
+```
+torch==2.4.0+cu121          ← CUDA 12.1 vs driver 12.9 = warning mineur seulement
+torchvision==0.19.0+cu121
+pytorch3d                   ← build depuis source OBLIGATOIRE (voir ci-dessous)
+diff_gaussian_rasterization ← build depuis RaDe-GS/submodules/
+lmdb
+```
+
+### Commandes d'installation (ordre impératif)
+```bash
+conda activate cloudspace
+
+# 1. Torch
+pip install torch==2.4.0+cu121 torchvision==0.19.0+cu121 --index-url https://download.pytorch.org/whl/cu121
+
+# 2. pytorch3d — source OBLIGATOIRE, pas de wheel pré-compilé compatible
+#    MAX_JOBS=1 et TORCH_CUDA_ARCH_LIST="7.5" sont INDISPENSABLES pour ne pas crasher la RAM
+TORCH_CUDA_ARCH_LIST="7.5" MAX_JOBS=1 pip install "git+https://github.com/facebookresearch/pytorch3d.git@stable" --no-cache-dir
+
+# 3. diff_gaussian_rasterization
+pip install RaDe-GS/submodules/diff-gaussian-rasterization/ --no-build-isolation
+
+# 4. Autres dépendances
+pip install lmdb
+```
+
+### Lancer le test
+```bash
+conda activate cloudspace
+python test_magician_planning.py -c configs/test/test_local_config.json
+```
+
+`configs/test/test_local_config.json` est un fichier créé pour ce setup :
+- `dataset_path: "./data"` (les scènes sont dans `data/` et non `data/Macarons++/`)
+- `numGPU: 0` (index du GPU, pas "pas de GPU")
+- `test_scenes: ["neuschwanstein"]` pour tester sur une seule scène
+
+### Obstacles rencontrés et solutions
+
+| Obstacle | Cause | Solution |
+|---|---|---|
+| `ModuleNotFoundError: torch` | Mauvais env conda (`base` au lieu de `cloudspace`) | `conda activate cloudspace` |
+| `libtorch_cpu.so: cannot enable executable stack` | Politique sécurité kernel Linux | Pas rencontré avec torch 2.4.0+cu121 |
+| `KeyError: 'allocated_bytes.all.current'` dans `memory_summary()` | Bug torch 2.0.0.post4 CPU-only | Réinstaller torch cu121 — **ne pas modifier macarons_utils.py** |
+| `torch.cuda.is_available() = False` | torch 2.0.0.post4 dans cloudspace était un build CPU | Réinstaller torch 2.4.0+cu121 |
+| `CUDA error: invalid device ordinal` | `numGPU: 1` dans config = cuda:1, mais un seul GPU | Mettre `numGPU: 0` dans config |
+| pytorch3d `undefined symbol` | pytorch3d compilé contre une autre version de torch | Réinstaller pytorch3d depuis source après chaque changement de torch |
+| `libcudart.so.11.0: No such file` | Wheel pré-compilé pytorch3d fbaipublicfiles compilé contre CUDA 11 malgré URL `cu121` | **Aucun wheel pré-compilé fiable** — build source uniquement |
+| pytorch3d build source crash RAM | Trop de jobs parallèles | `MAX_JOBS=1 TORCH_CUDA_ARCH_LIST="7.5"` |
+| `RuntimeError: CUDA version mismatch (11.8 vs 12.9)` | torch+cu118 avec système CUDA 12.9 = mismatch majeur bloquant | Utiliser torch+cu121 (mismatch mineur = warning seulement) |
+| `FileNotFoundError: ./data/Macarons++/neuschwanstein` | Config par défaut pointe vers `data/Macarons++/` | Utiliser `configs/test/test_local_config.json` |
+
+### Règle critique
+**Ne jamais modifier les fichiers MAGICIAN existants** (`macarons/`, `RaDe-GS/` sauf submodules à recompiler). Tous les patches passent par des fichiers créés dans `tiago_integration/`, `tiago_commandes/`, ou des wrappers racine.
 
 ---
 
