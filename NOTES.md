@@ -278,10 +278,14 @@ Tolérable : pas de confusion de cellule MAGICIAN (grille ~60-70 cm >> 14 cm). R
 
 `goto_safe` : trois différences critiques :
 1. `set_pal_safety(False)` avant le goal
-2. `safe_dist=0.6 m` — si obstacle < 60 cm PENDANT la nav, goal annulé + recul → robot s'arrête n'importe où
+2. `safe_dist` (défaut 0.15 m dans room_scan_manual) — si obstacle < safe_dist PENDANT la nav, goal annulé + recul → robot s'arrête n'importe où
 3. PREFLIGHT `make_plan tolerance=0.1` — exit silencieux si pas de plan global
 
-**Si `goto_safe` échoue :** chercher `NAVIGATE_RESULT:STOPPED_BY_OBSTACLE` dans les logs SSH. Envisager de réduire `safe_dist` (0.6 m très conservateur pour indoor).
+**Fixes appliqués (2026-05-16) :**
+- `head_cb` (caméra profondeur) **désactivé** dans `goto_safe.py` — hypothèse faux positif quand tête inclinée, lasers front/rear suffisants. Réactiver si collision non détectée par les lasers.
+- `STOPPED_BY_OBSTACLE` dans `room_scan_manual` → **pas de capture**, `return False`. Le robot reste à sa position intermédiaire (RTAB-Map maintient la localisation), la pose n'est pas marquée visitée, MAGICIAN choisit une autre vue.
+
+**Si `goto_safe` échoue :** chercher `NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:trigger=front/rear` dans les logs SSH.
 
 ### Poses inaccessibles — solutions
 
@@ -302,11 +306,13 @@ Tolérable : pas de confusion de cellule MAGICIAN (grille ~60-70 cm >> 14 cm). R
 ### Head manager / gaze controller
 TIAGo remonte sa tête après `set_head_tilt` — un nœud PAL reprend le contrôle.
 
-**À vérifier sur le robot :**
+**Prochaine étape dès que le robot est disponible :** taper `services` dans le REPL de `room_scan_manual.py`. Cette commande (ajoutée 2026-05-16) exécute automatiquement :
 ```bash
-rosservice list | grep -iE 'gaze|head|neck'
-rosnode list | grep -iE 'gaze|head|manager'
+rosservice list | grep -iE 'gaze|head|neck|startup|safety'
+rosnode list | grep -iE 'gaze|head|manager|face|follow|neck'
+rosservice call /pal_startup_control/get_state
 ```
+→ identifie le nom exact du service pour désactiver le head manager avant capture.
 
 **Solution envisagée :** appeler `/disable_gaze` (ou `/disable_neck`) avant `capture_and_integrate()`, puis `/enable_neck` après.
 

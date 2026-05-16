@@ -23,8 +23,7 @@ import numpy as np
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
 from geometry_msgs.msg import Twist
 from rosgraph_msgs.msg import Log
-from sensor_msgs.msg import LaserScan, Image
-from cv_bridge import CvBridge
+from sensor_msgs.msg import LaserScan
 
 rospy.init_node('ssh_goto_safe_node', anonymous=True, disable_signals=True)
 
@@ -77,8 +76,8 @@ def set_pal_safety(enabled=True):
 
 # --- COLLISION DETECTION ---
 min_dist_front = 999.0
-min_dist_rear = 999.0
-min_dist_head = 999.0
+min_dist_rear  = 999.0
+# head camera intentionally excluded from obstacle detection (see below)
 
 def filter_laser(msg, angle_range_deg=60):
     ranges = np.array(msg.ranges)
@@ -100,27 +99,16 @@ def rear_cb(msg):
     global min_dist_rear
     min_dist_rear = filter_laser(msg)
 
-bridge = CvBridge()
-def head_cb(msg):
-    global min_dist_head
-    try:
-        if msg.encoding in ['32FC1', '16UC1']:
-            depth_img = bridge.imgmsg_to_cv2(msg, msg.encoding)
-            if msg.encoding == '16UC1':
-                depth_img = depth_img.astype(np.float32) / 1000.0
-            h, w = depth_img.shape
-            roi = depth_img[int(h*0.2):int(h*0.8), int(w*0.2):int(w*0.8)]
-            valid = roi[np.isfinite(roi)]
-            valid = valid[valid > 0.1]
-            if len(valid) > 100:
-                min_dist_head = float(np.percentile(valid, 1))
-            else:
-                min_dist_head = 999.0
-    except: pass
+# head_cb (depth camera) est volontairement désactivé.
+# Hypothèse (non confirmée, à vérifier avec les logs trigger= sur le robot) :
+# quand head_tilt != 0, la caméra pointe vers le sol et génère des faux positifs
+# STOPPED_BY_OBSTACLE qui stoppent le robot en pleine trajectoire.
+# Les lasers front/rear sont suffisants pour la sécurité de navigation —
+# move_base gère déjà les obstacles via ses costmaps.
+# Réactiver si on observe des collisions que les lasers ne détectent pas.
 
 rospy.Subscriber('/scan_raw', LaserScan, front_cb)
 rospy.Subscriber('/scan_rear_raw', LaserScan, rear_cb)
-rospy.Subscriber('/xtion/depth_registered/image_raw', Image, head_cb)
 
 # --- EXECUTION ---
 cmd_pub = rospy.Publisher('/mobile_base_controller/cmd_vel', Twist, queue_size=1)
@@ -176,7 +164,7 @@ try:
         if state in [actionlib.GoalStatus.SUCCEEDED, actionlib.GoalStatus.ABORTED, actionlib.GoalStatus.PREEMPTED]:
             break
             
-        dists = [('front', min_dist_front), ('rear', min_dist_rear), ('head', min_dist_head)]
+        dists = [('front', min_dist_front), ('rear', min_dist_rear)]
         closest_sensor, current_min = min(dists, key=lambda x: x[1])
 
         if current_min < {safe_dist}:
@@ -185,21 +173,19 @@ try:
             for _ in range(5):
                 cmd_pub.publish(stop_msg)
                 rospy.sleep(0.01)
-                
+
             backoff_msg = Twist()
-            if closest_sensor in ['front', 'head']:
+            if closest_sensor == 'front':
                 backoff_msg.linear.x = -0.1
-                direction = "arriere"
             else:
                 backoff_msg.linear.x = 0.1
-                direction = "avant"
-                
+
             for _ in range(16):
                 cmd_pub.publish(backoff_msg)
                 rospy.sleep(0.05)
             cmd_pub.publish(stop_msg)
             _flush_logs()
-            print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:trigger={{closest_sensor}}:front={{min_dist_front:.3f}}:rear={{min_dist_rear:.3f}}:head={{min_dist_head:.3f}}:threshold={safe_dist:.3f}")
+            print(f"NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:trigger={{closest_sensor}}:front={{min_dist_front:.3f}}:rear={{min_dist_rear:.3f}}:threshold={safe_dist:.3f}")
             aborted = True
             break
         rate.sleep()

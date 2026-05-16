@@ -605,14 +605,17 @@ class RoomScanner:
 
         _print_rosout_logs(out)
 
-        # On continue si succès OU si arrêt par obstacle (considéré comme arrivée partielle)
-        if "NAVIGATE_RESULT:SUCCESS" in out or "STOPPED_BY_OBSTACLE" in out:
-            if "STOPPED_BY_OBSTACLE" in out:
-                print("[Scanner] Navigation interrompue par sécurité :")
-                _log_obstacle_debug(out)
-                print("[Scanner] Arrivée partielle. On procède quand même à la capture.")
-            else:
-                print("[Scanner] Arrivé au but.")
+        if "NAVIGATE_RESULT:SUCCESS" in out:
+            print("[Scanner] Arrivé au but.")
+        elif "STOPPED_BY_OBSTACLE" in out:
+            # Ne pas capturer si le robot s'est arrêté en chemin : la pose réelle est inconnue
+            # et intégrer ce frame corromprait le TSDF. Pour MAGICIAN, la pose reste non visitée
+            # → le beam search choisira une autre vue depuis la position courante (RTAB-Map
+            # maintient la localisation même à mi-trajectoire).
+            print("[Scanner] Navigation interrompue par obstacle :")
+            _log_obstacle_debug(out)
+            print("[Scanner] Capture annulée — pose non marquée visitée.")
+            return False
         else:
             result_line = next((l for l in out.splitlines() if l.startswith("NAVIGATE_RESULT:")), out.strip())
             print(f"[Scanner] Navigation échouée : {result_line}")
@@ -695,13 +698,11 @@ class RoomScanner:
 _SENSOR_LABELS = {
     'front': 'laser avant  (base du robot, arc ±30° devant)',
     'rear':  'laser arrière (base du robot, arc ±30° derrière)',
-    'head':  'caméra xtion  (tête du robot, ~1.2 m de hauteur)',
 }
 
 _SENSOR_FRAME_NOTE = {
     'front': 'distance mesurée depuis le capteur laser avant (bord avant de la base)',
     'rear':  'distance mesurée depuis le capteur laser arrière (bord arrière de la base)',
-    'head':  'distance mesurée depuis le frame optique xtion (dans la tête, pas le centre de la base)',
 }
 
 
@@ -722,7 +723,7 @@ def _log_obstacle_debug(out: str) -> None:
     """Parse et affiche les infos de debug de détection d'obstacle."""
     import re
     m = re.search(
-        r'STOPPED_BY_OBSTACLE:trigger=(\w+):front=([\d.]+):rear=([\d.]+):head=([\d.]+):threshold=([\d.]+)',
+        r'STOPPED_BY_OBSTACLE:trigger=(\w+):front=([\d.]+):rear=([\d.]+):threshold=([\d.]+)',
         out,
     )
     if not m:
@@ -731,8 +732,7 @@ def _log_obstacle_debug(out: str) -> None:
     trigger   = m.group(1)
     front     = float(m.group(2))
     rear      = float(m.group(3))
-    head      = float(m.group(4))
-    threshold = float(m.group(5))
+    threshold = float(m.group(4))
 
     def _mark(sensor: str) -> str:
         return " ← DÉCLENCHEUR" if sensor == trigger else ""
@@ -742,7 +742,6 @@ def _log_obstacle_debug(out: str) -> None:
     print(f"[Obstacle] Distances au moment de l'arrêt (seuil = {threshold:.2f} m) :")
     print(f"[Obstacle]   laser avant  : {front:.3f} m{_mark('front')}")
     print(f"[Obstacle]   laser arrière: {rear:.3f} m{_mark('rear')}")
-    print(f"[Obstacle]   caméra tête  : {head:.3f} m{_mark('head')}")
 
 
 def _overlap_label(overlap: float) -> str:
