@@ -255,13 +255,28 @@ def compute_magician_trajectory_tiago(
         Pour la vraie donnée, tous les pixels valides (mask=True) sont considérés
         fiables → error_mask = mask (pas de masque d'erreur GT).
         """
+        import torch.nn.functional as F
         frame = torch.load(pt_path, map_location=device, weights_only=False)
-        depth      = frame['zbuf'].to(device)   # (1, H, W, 1)
-        mask       = frame['mask'].to(device)   # (1, H, W, 1) bool
-        error_mask = mask.clone()               # confiance totale sur les pixels valides
-        rgb        = frame['rgb'].to(device)    # (1, H, W, 3)
-        R          = frame['R'].to(device)      # (1, 3, 3)
-        T          = frame['T'].to(device)      # (1, 3)
+        depth = frame['zbuf'].to(device)   # (1, H, W, 1)
+        mask  = frame['mask'].to(device)   # (1, H, W, 1) bool
+        rgb   = frame['rgb'].to(device)    # (1, H, W, 3)
+        R     = frame['R'].to(device)      # (1, 3, 3)
+        T     = frame['T'].to(device)      # (1, 3)
+
+        tgt_h, tgt_w = params.image_height, params.image_width
+        if depth.shape[1] != tgt_h or depth.shape[2] != tgt_w:
+            # (1, H, W, C) → (1, C, H, W) → interpolate → (1, C, h, w) → (1, h, w, C)
+            depth = F.interpolate(
+                depth.permute(0, 3, 1, 2), size=(tgt_h, tgt_w), mode='bilinear', align_corners=False
+            ).permute(0, 2, 3, 1)
+            mask = F.interpolate(
+                mask.float().permute(0, 3, 1, 2), size=(tgt_h, tgt_w), mode='nearest'
+            ).permute(0, 2, 3, 1).bool()
+            rgb = F.interpolate(
+                rgb.permute(0, 3, 1, 2), size=(tgt_h, tgt_w), mode='bilinear', align_corners=False
+            ).permute(0, 2, 3, 1)
+
+        error_mask = mask.clone()
         return _process_frame(depth, mask, error_mask, rgb, R, T)
 
     # ── Capture initiale (mode réel) ──────────────────────────────────────────
@@ -367,10 +382,13 @@ def compute_magician_trajectory_tiago(
         #
         # En déploiement réel gt_scene est vide (pas de mesh GT).
         # Quand n_gt_pts == 0, proxy métrique = fraction poses visitées / total.
-        current_coverage = gt_scene.scene_coverage(
-            covered_scene,
-            surface_epsilon=2 * test_resolution * params.scene_scale_factor,
-        )
+        try:
+            current_coverage = gt_scene.scene_coverage(
+                covered_scene,
+                surface_epsilon=2 * test_resolution * params.scene_scale_factor,
+            )
+        except ZeroDivisionError:
+            current_coverage = (0.0, 0)
         _, n_gt_pts = current_coverage
         if n_gt_pts > 0:
             current_cov = current_coverage[0].item() if current_coverage[0] != 0. else 0.

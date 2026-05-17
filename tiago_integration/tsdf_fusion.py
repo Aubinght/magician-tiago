@@ -83,19 +83,21 @@ class TSDFFusion:
     """
 
     def __init__(self, x_min, x_max, voxel_size: float = 0.05,
-                 depth_max: float = 6.0):
+                 depth_max: float = 6.0, use_gpu: bool = None):
         """
         Args:
-            x_min:      scene lower bound, shape (3,) — same as Scene.x_min.
-            x_max:      scene upper bound, shape (3,) — same as Scene.x_max.
-            voxel_size: TSDF voxel size in metres (= params.cell_resolution).
-            depth_max:  max valid depth in metres (RealSense range ~6 m indoors).
+            x_min:    scene lower bound, shape (3,) — same as Scene.x_min.
+            x_max:    scene upper bound, shape (3,) — same as Scene.x_max.
+            voxel_size: TSDF voxel size in metres.
+            depth_max:  max valid depth in metres.
+            use_gpu:  True/False to force; None = auto-detect (default).
+                      Pass False when GPU VRAM is shared with another model.
         """
         self.voxel_size = float(voxel_size)
         self.sdf_trunc = 3.0 * self.voxel_size
         self.depth_max = float(depth_max)
 
-        self.use_gpu = self._cuda_available()
+        self.use_gpu = self._cuda_available() if use_gpu is None else bool(use_gpu)
         if self.use_gpu:
             self._init_gpu()
         else:
@@ -118,7 +120,7 @@ class TSDFFusion:
         device = o3c.Device("CUDA:0")
         self._vbg = o3d.t.geometry.VoxelBlockGrid(
             attr_names=("tsdf", "weight", "color"),
-            attr_dtypes=(o3c.float32, o3c.float16, o3c.uint8),
+            attr_dtypes=(o3c.float32, o3c.float32, o3c.float32),
             attr_channels=((1,), (1,), (3,)),
             voxel_size=self.voxel_size,
             block_resolution=16,
@@ -169,8 +171,9 @@ class TSDFFusion:
 
     def _integrate_gpu(self, depth_img, color_img, intrinsic_o3d, extrinsic_4x4):
         import open3d.core as o3c
+        import open3d.core as o3c
         depth_t = o3d.t.geometry.Image.from_legacy(depth_img).cuda()
-        color_t = o3d.t.geometry.Image.from_legacy(color_img).cuda()
+        color_t = o3d.t.geometry.Image.from_legacy(color_img).cuda().to(o3c.float32)
         intr = o3c.Tensor(intrinsic_o3d.intrinsic_matrix, dtype=o3c.float64)
         extr = o3c.Tensor(extrinsic_4x4, dtype=o3c.float64)
         frustum_block_coords = self._vbg.compute_unique_block_coordinates(

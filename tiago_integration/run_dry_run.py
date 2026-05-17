@@ -13,9 +13,9 @@ la scène tiago_room, mais sans charger de mesh GT (la scène réelle n'en a pas
 Usage
 -----
     conda activate cloudspace
-    python tiago_integration/run_dry_run.py \\
-        -c configs/test/test_tiago_room_config.json \\
-        --scan_log output_scan/13_05_20h40/scan_log.json \\
+    python tiago_integration/run_dry_run.py 
+        -c configs/test/test_tiago_room_config.json 
+        --scan_log output_scan/13_05_20h40/scan_log.json 
         --output_dir output_dry_run/
 
 Arguments
@@ -63,12 +63,12 @@ torch.cuda.memory_summary = _safe_memory_summary
 from macarons.testers.magician_planning import (
     load_params,
     setup_test,
-    setup_test_scene,
     setup_device,
 )
 from macarons.utility.macarons_utils import (
     Camera,
     Settings,
+    Scene,
     look_at_view_transform,
     get_rgb_renderer,
 )
@@ -90,6 +90,64 @@ from tiago_integration import (
 _CONFIGS_DIR = os.path.join(_ROOT, "configs", "test")
 _WEIGHTS_DIR = os.path.join(_ROOT, "weights", "macarons")
 _DATA_DIR    = os.path.join(_ROOT, "data")
+
+
+# =============================================================================
+# Initialisation scènes sans mesh GT
+# =============================================================================
+
+def setup_tiago_room_scenes(params, settings, device, test_resolution=0.05):
+    """
+    Équivalent de setup_test_scene() pour la scène réelle (sans mesh GT).
+
+    gt_scene est créé mais laissé vide — pas de mesh GT disponible pour tiago_room.
+    surface_scene, proxy_scene et covered_scene sont identiques à setup_test_scene.
+    """
+    scene_kwargs = dict(
+        x_min                = settings.scene.x_min,
+        x_max                = settings.scene.x_max,
+        grid_l               = settings.scene.grid_l,
+        grid_w               = settings.scene.grid_w,
+        grid_h               = settings.scene.grid_h,
+        n_proxy_points       = params.n_proxy_points,
+        device               = device,
+        view_state_n_elev    = params.view_state_n_elev,
+        view_state_n_azim    = params.view_state_n_azim,
+        mirrored_scene       = False,
+        mirrored_axis        = None,
+    )
+
+    gt_scene = Scene(
+        **scene_kwargs,
+        cell_capacity    = params.surface_cell_capacity,
+        cell_resolution  = test_resolution * params.scene_scale_factor,
+        feature_dim      = 3,
+    )
+
+    covered_scene = Scene(
+        **scene_kwargs,
+        cell_capacity    = params.surface_cell_capacity,
+        cell_resolution  = test_resolution * params.scene_scale_factor,
+        feature_dim      = 1,
+    )
+
+    surface_scene = Scene(
+        **scene_kwargs,
+        cell_capacity    = params.surface_cell_capacity,
+        cell_resolution  = None,
+        feature_dim      = 1,
+    )
+
+    proxy_scene = Scene(
+        **scene_kwargs,
+        cell_capacity    = params.proxy_cell_capacity,
+        cell_resolution  = params.proxy_cell_resolution,
+        feature_dim      = 1,
+        score_threshold  = params.score_threshold,
+    )
+    proxy_scene.initialize_proxy_points()
+
+    return gt_scene, covered_scene, surface_scene, proxy_scene
 
 
 # =============================================================================
@@ -248,7 +306,7 @@ def main():
     args = parser.parse_args()
 
     # ── Paramètres ────────────────────────────────────────────────────────────
-    params_name  = os.path.join(_CONFIGS_DIR, "macarons_default_training_config.json")
+    params_name  = os.path.join(_ROOT, "configs", "macarons", "macarons_default_training_config.json")
     weights_path = os.path.join(_WEIGHTS_DIR, "trained_macarons.pth")
 
     config_path = (
@@ -301,13 +359,8 @@ def main():
     gc.collect()
     torch.cuda.empty_cache()
 
-    gt_scene, covered_scene, surface_scene, proxy_scene = setup_test_scene(
-        params,
-        mesh           = None,    # pas de mesh GT pour tiago_room
-        settings       = settings,
-        mirrored_scene = False,
-        device         = device,
-        test_resolution= test_resolution,
+    gt_scene, covered_scene, surface_scene, proxy_scene = setup_tiago_room_scenes(
+        params, settings, device, test_resolution=test_resolution,
     )
 
     # ── Camera ────────────────────────────────────────────────────────────────
@@ -324,7 +377,8 @@ def main():
         tsdf = TSDFFusion(
             x_min      = settings.scene.x_min,
             x_max      = settings.scene.x_max,
-            voxel_size = params.cell_resolution,
+            voxel_size = test_resolution,
+            use_gpu    = False,  # MAGICIAN occupe déjà le GPU
         )
         print(f"TSDFFusion initialisé (GPU={tsdf.use_gpu}, voxel={tsdf.voxel_size} m)")
     else:

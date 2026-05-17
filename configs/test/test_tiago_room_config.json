@@ -1,5 +1,5 @@
 {
-  "numGPU": 1,
+  "numGPU": 0,
   "dataset_path": "./data",
   "test_scenes": [
     "tiago_room"
