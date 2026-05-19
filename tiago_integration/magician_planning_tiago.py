@@ -200,6 +200,12 @@ def compute_magician_trajectory_tiago(
     full_pc_idx     = torch.zeros(0, 1, device=device)
     coverage_evolution = []
     pose_i = 0
+    _skipped_poses: set = set()  # indices skippés via [s], exclus du beam search
+
+    def _pose_key(idx) -> tuple:
+        if hasattr(idx, 'cpu'):
+            return tuple(idx.cpu().tolist())
+        return tuple(idx) if hasattr(idx, '__iter__') else (idx,)
 
     # ── Fermetures partagées ──────────────────────────────────────────────────
 
@@ -523,6 +529,8 @@ def compute_magician_trajectory_tiago(
                 current_loc     = X_current[0].cpu().numpy()
 
                 for row in valid_neighbors:
+                    if _pose_key(row) in _skipped_poses:
+                        continue
                     neighbor_pose, _ = camera.get_pose_from_idx(row)
                     X_neighbor, V_neighbor, fov_neighbor = (
                         camera.get_camera_parameters_from_pose(neighbor_pose)
@@ -649,7 +657,8 @@ def compute_magician_trajectory_tiago(
                     print("[MAGICIAN] Arrêt demandé par l'utilisateur.")
                     break
                 elif ans == 's':
-                    print(f"[MAGICIAN] Pose {next_idx} passée.")
+                    _skipped_poses.add(_pose_key(next_idx))
+                    print(f"[MAGICIAN] Pose {next_idx} passée (exclue pour ce run).")
                     pose_i += 1
                     continue
 

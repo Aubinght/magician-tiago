@@ -335,25 +335,36 @@ else:
     try:
         with client.sftp.file(remote_path, 'w') as f:
             f.write(remote_code)
-        out, err = client.execute_command(f'python3 {remote_path}')
+        print(
+            f"[navigate_to] → x={x:.3f} m  y={y:.3f} m  "
+            f"θ={math.degrees(theta_rad):.1f}°  (timeout={timeout_s}s) …"
+        )
+        run_cmd = f"bash -c 'source /opt/pal/gallium/setup.bash && python3 {remote_path}'"
+        out, err = client.execute_command(run_cmd)
         lines = (out or '').strip().splitlines()
+
+        # Toujours afficher la sortie ROS (hors NAVIGATE_LOG) pour diagnostic
+        for line in lines:
+            if not line.startswith('NAVIGATE_LOG:'):
+                print(f"  [ROS] {line}")
+        if err and err.strip():
+            print(f"  [ROS stderr] {err.strip()}")
+
         for line in reversed(lines):
             if 'NAVIGATE_RESULT:' in line:
                 success = 'NAVIGATE_RESULT:SUCCESS' in line
                 if not success:
-                    print(f"[navigate_to] Résultat : {line.strip()}")
                     nav_logs = [l[len('NAVIGATE_LOG:'):] for l in lines
                                 if l.startswith('NAVIGATE_LOG:')]
                     if nav_logs:
                         print("[navigate_to] Logs ROS pendant la navigation :")
                         for log in nav_logs:
                             print(f"  {log}")
-                    elif err and err.strip():
-                        print(f"[navigate_to] Stderr :\n{err.strip()}")
+                else:
+                    print("[navigate_to] Navigation réussie.")
                 return success
-        print(f"[navigate_to] Réponse inattendue : {out!r}")
-        if err:
-            print(f"[navigate_to] Stderr : {err.strip()}")
+
+        print(f"[navigate_to] Réponse inattendue — sortie brute : {out!r}")
         return False
     except Exception as exc:
         print(f"[navigate_to] Exception SSH : {exc}")

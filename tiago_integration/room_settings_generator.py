@@ -65,17 +65,21 @@ import numpy as np
 # Laisser les valeurs par défaut tant que les mesures ne sont pas faites.
 
 # --- Dimensions physiques de la pièce (mètres) ---
-# TODO : mesurer sur place (ou depuis le plan de la salle)
-ROOM_LENGTH_M: float = 6.0     # dimension de la pièce dans l'axe Z_mag (longueur)
-ROOM_WIDTH_M:  float = 4.0     # dimension de la pièce dans l'axe X_mag (largeur)
+ROOM_LENGTH_M: float = 8.9     # dimension de la pièce dans l'axe Z_mag (longueur)
+ROOM_WIDTH_M:  float = 6.35    # dimension de la pièce dans l'axe X_mag (largeur)
 ROOM_HEIGHT_M: float = 2.5     # hauteur de la pièce
+
+# Position de départ de TIAGo dans la pièce (mètres depuis les murs)
+# Tiago est à l'origine ROS (0,0) — ces mesures définissent l'offset asymétrique.
+TIAGO_FROM_LEFT_M:  float = 3.46   # distance au mur gauche  → X_mag positif = 3.46 m
+TIAGO_FROM_BACK_M:  float = 1.14   # distance au mur derrière → Z_mag négatif = -1.14 m
 
 # Marge de sécurité à partir des murs (mètres) — zone où TIAGo ne navigue pas
 WALL_MARGIN_M: float = 0.5
 
 # --- Caméra ---
 # TODO : mesurer via : rosrun tf tf_echo /map /xtion_depth_optical_frame  (composante z)
-CAMERA_HEIGHT_M: float = 1.2   # hauteur de la caméra au-dessus du sol (m)
+CAMERA_HEIGHT_M: float = 1.247   # hauteur de la caméra au-dessus du sol (m)
 
 # Tolérance de hauteur de caméra (±, mètres) pour la grille de poses.
 # Faible car la hauteur de TIAGo est pratiquement fixe.
@@ -84,9 +88,9 @@ CAMERA_HEIGHT_TOLERANCE_M: float = 0.1
 # --- Grille de scène ---
 # Nombre de cellules dans chaque dimension de la grille de scène.
 # Règle pratique : ~1 cellule par mètre. On choisit des petits entiers.
-SCENE_GRID_L: int = 4     # axe X_mag (largeur de la pièce)
+SCENE_GRID_L: int = 7     # axe X_mag (largeur de la pièce, ~1 cellule/m pour 6.35 m)
 SCENE_GRID_W: int = 3     # axe Y_mag (hauteur de la pièce)
-SCENE_GRID_H: int = 6     # axe Z_mag (longueur de la pièce)
+SCENE_GRID_H: int = 9     # axe Z_mag (longueur de la pièce, ~1 cellule/m pour 8.9 m)
 
 # Résolution des cellules de scène (mètres, en unités fichier avant ×10).
 # 0.05 = 5 cm en interne après ×10. Identique aux scènes de référence.
@@ -95,9 +99,9 @@ SCENE_CELL_CAPACITY: int = 1000  # points max par cellule
 
 # --- Grille de poses caméra ---
 # Nombre de positions de caméra dans la grille 3D (pose_l × pose_w × pose_h).
-CAMERA_POSE_L: int = 5    # axe X_mag (largeur)
+CAMERA_POSE_L: int = 6    # axe X_mag (largeur navigable ~5.35 m)
 CAMERA_POSE_W: int = 2    # axe Y_mag (hauteur) — faible : hauteur presque fixe
-CAMERA_POSE_H: int = 7    # axe Z_mag (longueur)
+CAMERA_POSE_H: int = 8    # axe Z_mag (longueur navigable ~7.9 m)
 
 # Nombre d'angles d'élévation (theta/elev) et d'azimut par position.
 # pose_n_theta : angles de tilt de tête (ex. 5 = de -30° à +30°)
@@ -116,8 +120,10 @@ CAMERA_CONTRAST_FACTOR: float = 1.2
 # azim_idx  : indice d'azimut dans [0, pose_n_azim-1]
 # Défaut : centre de la pièce, hauteur bas (w=0), horizontal (mid theta), face +Z_mag
 # TODO : ajuster selon la position réelle de départ de TIAGo dans la pièce
+# X_mag=0 → index 2  (grille L=6, -2.39 à +2.96, step=1.07 m)
+# Z_mag=0 → index 1  (grille H=8, -0.64 à +7.26, step=1.13 m)
 START_POSITIONS: List[List[int]] = [
-    [CAMERA_POSE_L // 2, 0, CAMERA_POSE_H // 2, CAMERA_POSE_N_THETA // 2, 0],
+    [2, 0, 1, CAMERA_POSE_N_THETA // 2, 0],
 ]
 
 # --- Ratio de visibilité ---
@@ -144,28 +150,40 @@ def compute_bounds() -> Tuple[dict, dict]:
     """
     Calcule x_min/x_max pour la scène et la caméra depuis les dimensions physiques.
 
+    Modèle asymétrique : Tiago est à l'origine ROS (0,0).
+    Les bornes sont déduites de sa position réelle dans la pièce.
+
     Returns:
         (scene_bounds, camera_bounds) : chacun un dict avec 'x_min' et 'x_max'
         en mètres (unités fichier, avant × scene_scale_factor).
     """
-    # Axe X_mag = largeur de la pièce
-    half_w = ROOM_WIDTH_M / 2.0
-    nav_half_w = half_w - WALL_MARGIN_M
+    # Axe X_mag = largeur — asymétrique selon position de TIAGo
+    # TIAGO_FROM_LEFT_M  : distance au mur dans le sens X_mag positif
+    # ROOM_WIDTH_M - TIAGO_FROM_LEFT_M : distance au mur dans le sens X_mag négatif
+    x_mag_neg = -(ROOM_WIDTH_M - TIAGO_FROM_LEFT_M)   # mur côté droit (X_mag -)
+    x_mag_pos = TIAGO_FROM_LEFT_M                      # mur côté gauche (X_mag +)
 
-    # Axe Z_mag = longueur de la pièce
-    half_l = ROOM_LENGTH_M / 2.0
-    nav_half_l = half_l - WALL_MARGIN_M
+    # Axe Z_mag = longueur — asymétrique selon position de TIAGo
+    # TIAGO_FROM_BACK_M  : distance au mur derrière (Z_mag négatif)
+    # ROOM_LENGTH_M - TIAGO_FROM_BACK_M : espace devant (Z_mag positif)
+    z_mag_neg = -TIAGO_FROM_BACK_M
+    z_mag_pos = ROOM_LENGTH_M - TIAGO_FROM_BACK_M
 
     # Bornes de la scène : toute la pièce (on veut reconstruire les murs aussi)
-    scene_x_min = [-half_w, 0.0,             -half_l]
-    scene_x_max = [ half_w, ROOM_HEIGHT_M,    half_l]
+    scene_x_min = [round(x_mag_neg, 4), 0.0,           round(z_mag_neg, 4)]
+    scene_x_max = [round(x_mag_pos, 4), ROOM_HEIGHT_M,  round(z_mag_pos, 4)]
 
-    # Bornes des poses caméra : zone navigable + hauteur de la caméra
+    # Bornes des poses caméra : zone navigable (marges) + hauteur de la caméra
     cam_h_min = round(CAMERA_HEIGHT_M - CAMERA_HEIGHT_TOLERANCE_M, 4)
     cam_h_max = round(CAMERA_HEIGHT_M + CAMERA_HEIGHT_TOLERANCE_M, 4)
 
-    camera_x_min = [round(-nav_half_w, 4), cam_h_min, round(-nav_half_l, 4)]
-    camera_x_max = [round( nav_half_w, 4), cam_h_max, round( nav_half_l, 4)]
+    nav_x_min = round(x_mag_neg + WALL_MARGIN_M, 4)
+    nav_x_max = round(x_mag_pos - WALL_MARGIN_M, 4)
+    nav_z_min = round(z_mag_neg + WALL_MARGIN_M, 4)
+    nav_z_max = round(z_mag_pos - WALL_MARGIN_M, 4)
+
+    camera_x_min = [nav_x_min, cam_h_min, nav_z_min]
+    camera_x_max = [nav_x_max, cam_h_max, nav_z_max]
 
     return (
         {"x_min": scene_x_min,  "x_max": scene_x_max},

@@ -1,0 +1,92 @@
+[
+  {
+    "capture_idx": 1,
+    "command": "go",
+    "timestamp": "2026-05-19T16:35:32.466823",
+    "translation": [
+      1.159118790119796,
+      0.034642672346467215,
+      1.247155283693101
+    ],
+    "quaternion": [
+      -0.4820962783581889,
+      0.5294951702970846,
+      -0.5179813152598896,
+      0.46788182275749945
+    ],
+    "pose_source": "fk",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": -0.014653419306545068
+    },
+    "commanded_tilt_rad": 0.0,
+    "rgb_path": "captured_data/snapshot_20260519_163530_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260519_163530_depth.png",
+    "ply_path": "output_scan/scan_0001.ply",
+    "n_before": 0,
+    "n_after": 3419,
+    "new_points": 3419,
+    "gain_pct": 100.0,
+    "overlap_rate": 0.0
+  },
+  {
+    "capture_idx": 2,
+    "command": "go",
+    "timestamp": "2026-05-19T16:36:49.268274",
+    "translation": [
+      0.26858890225815635,
+      -0.03218038481605262,
+      1.2470103507714738
+    ],
+    "quaternion": [
+      -0.48589938992806775,
+      0.5267364198446018,
+      -0.5145308093685482,
+      0.47085939842735397
+    ],
+    "pose_source": "fk",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": -0.01618930904830007
+    },
+    "commanded_tilt_rad": 0.0,
+    "rgb_path": "captured_data/snapshot_20260519_163646_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260519_163646_depth.png",
+    "ply_path": "output_scan/scan_0002.ply",
+    "n_before": 3419,
+    "n_after": 4391,
+    "new_points": 972,
+    "gain_pct": 28.42936531149459,
+    "overlap_rate": 0.7157063468850542
+  },
+  {
+    "capture_idx": 3,
+    "command": "go",
+    "timestamp": "2026-05-19T16:37:25.914751",
+    "translation": [
+      0.2678586397711005,
+      -0.03184069121284809,
+      1.2470103507714738
+    ],
+    "quaternion": [
+      -0.48593575444072123,
+      0.5267028722907292,
+      -0.5144983001987311,
+      0.47089492030541097
+    ],
+    "pose_source": "fk",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": -0.01618930904830007
+    },
+    "commanded_tilt_rad": 0.0,
+    "rgb_path": "captured_data/snapshot_20260519_163723_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260519_163723_depth.png",
+    "ply_path": "output_scan/scan_0003.ply",
+    "n_before": 4391,
+    "n_after": 4978,
+    "new_points": 587,
+    "gain_pct": 13.368253245274426,
+    "overlap_rate": 0.8663174675472558
+  }
+]
