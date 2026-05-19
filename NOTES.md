@@ -108,8 +108,9 @@ python tiago_integration/run_real.py \
   --host 10.68.0.1 \
   --n_poses 5 \
   --output_dir output_real/
-# interactive=True par défaut : confirme chaque pose avec [ENTRÉE]/[s]/[q]
+# interactive=True par défaut : [ENTRÉE] confirmer | [s] passer | [v] voir TSDF Open3D | [q] quitter
 # --no_interactive pour mode autonome total
+# À la fin : génère automatiquement scan_final_hires_v02cm.ply + mesh dans output_dir/
 ```
 
 ---
@@ -345,9 +346,14 @@ Tolérable : pas de confusion de cellule MAGICIAN (grille ~60-70 cm >> 14 cm). R
 
 ### Poses inaccessibles — solutions
 
-**Solution 1 (implémentée)** dans `magician_planning_tiago.py` : `execute_goal()` conditionné, `update_camera` seulement si succès → pose non marquée visitée en cas d'échec.
+**Solution 1 (implémentée, 2026-05-19)** dans `magician_planning_tiago.py` :
+- `execute_goal()` conditionné, `update_camera` seulement si succès.
+- Sur échec : `_skipped_poses.add(_pose_key(next_idx))` → pose exclue du beam search pour ce run.
+- Sur échec : `_failed_base_keys.add(_base_key(pose_arr))` → **toutes les poses avec même (X_mag, Y_mag, azim_deg)** exclues aussi (même position robot, head tilt différent → aussi inaccessibles).
+- Sur échec : `continue` → `pose_i` n'est **pas** incrémenté. `--n_poses N` = N captures réussies, pas N tentatives.
+- `_base_key(pose_arr)` = `(round(X,2), round(Y,2), round(azim,2))` — les 3 coordonnées qui déterminent la position de la base.
 
-**Solution 2 (future) — blacklist dynamique :**
+**Solution 2 (future) — blacklist via camera.pose_is_occupied :**
 - Sur échec : `camera.pose_is_occupied[key] = True`
 - Réactiver `check_if_pose_is_valid` dans `macarons/utility/macarons_utils.py:3967`
 - Réactiver `check_if_pose_is_occupied` dans beam search `macarons_utils.py:3643`
@@ -409,23 +415,34 @@ Publie sur `/initialpose` avec covariance faible → AMCL se recale immédiateme
 
 Créés pour travailler sans le robot sur des scans existants.
 
-**`tools/make_mesh_from_scan.py`** — Mesh Poisson depuis `scan_final.ply`
+**Génération automatique à la fin de `run_real.py` (2026-05-19) :**
+`run_real.py` appelle `_auto_generate_3d()` automatiquement après la boucle MAGICIAN :
+→ re-fusion TSDF 2 cm → `output_dir/scan_final_hires_v02cm.ply`
+→ mesh Poisson depth=7, quantile=0.15 → `output_dir/scan_final_hires_v02cm_mesh.ply`
+
+**`tools/make_mesh_from_scan.py`** — Mesh Poisson depuis un PLY existant
 ```bash
-python3 tools/make_mesh_from_scan.py output_scan/13_05_20h40/scan_final.ply
+# Sur Linux (cloudspace)
+conda activate cloudspace && python tools/make_mesh_from_scan.py \
+  output_scan/13_05_20h40/scan_final.ply \
+  --depth 7 --density-quantile 0.15
+# Params : --depth (7-11, défaut 9) | --density-quantile (0.05-0.25, défaut 0.05)
+# Valeurs recommandées anti-bulles : depth=7, density-quantile=0.15
 ```
 
 **`tools/refusion_hires.py`** — Re-fusion TSDF 2 cm (vs 4 cm par défaut → ×4.7 points)
 ```bash
-python3 tools/refusion_hires.py output_scan/13_05_20h40/scan_log.json
+conda activate cloudspace && python tools/refusion_hires.py output_scan/13_05_20h40/scan_log.json
 ```
 
 **`tools/correct_and_refuse.py`** — Correction poses par détection du plan sol + re-fusion
 ```bash
-python3 tools/correct_and_refuse.py output_scan/13_05_20h40/scan_log.json --no-view
+conda activate cloudspace && python tools/correct_and_refuse.py output_scan/13_05_20h40/scan_log.json --no-view
 ```
 Pipeline : RANSAC sol global → correction Z + pitch/roll par frame (si écart > 5 mm, sol dans ±12 cm de ref_z) → TSDF 2 cm.
 
-**Environnement Python :** `python3` (open3d installé ici, pas dans l'env `ml`).
+**Environnement Python (Linux) :** `conda activate cloudspace` — open3d disponible dans cet env.
+**Environnement Python (Mac) :** `python3`.
 
 ---
 

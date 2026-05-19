@@ -218,6 +218,62 @@ class _LoggingCaptureFn:
 
 
 # =============================================================================
+# Post-traitement 3D automatique
+# =============================================================================
+
+def _auto_generate_3d(scan_log_path: str, output_dir: str) -> None:
+    """Génère automatiquement hires PLY + mesh Poisson à la fin d'un run réel."""
+    import sys
+    from pathlib import Path
+
+    tools_dir = str(Path(__file__).parent.parent / 'tools')
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+
+    try:
+        import open3d as o3d
+        from refusion_hires import refusion, make_mesh as _make_mesh
+    except ImportError as e:
+        print(f"[PostTraitement] open3d non disponible, génération ignorée : {e}")
+        return
+
+    log_path = Path(scan_log_path).resolve()
+    if not log_path.exists():
+        print(f"[PostTraitement] scan_log.json introuvable : {log_path}")
+        return
+
+    out_dir = Path(output_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    print("\n" + "="*60)
+    print("POST-TRAITEMENT 3D AUTOMATIQUE")
+    print("="*60)
+
+    # ── 1. Re-fusion TSDF hires 2 cm ─────────────────────────────────────────
+    print("\n=== Re-fusion TSDF 2 cm ===")
+    try:
+        pcd = refusion(log_path, voxel=0.02, depth_max=4.0)
+        pcd_out = out_dir / "scan_final_hires_v02cm.ply"
+        o3d.io.write_point_cloud(str(pcd_out), pcd)
+        print(f"  Nuage sauvegardé : {pcd_out}")
+    except Exception as e:
+        print(f"[PostTraitement] Re-fusion échouée : {e}")
+        return
+
+    # ── 2. Mesh Poisson depth=7, quantile=0.15 ────────────────────────────────
+    print("\n=== Mesh Poisson (depth=7, quantile=0.15) ===")
+    try:
+        mesh = _make_mesh(pcd, poisson_depth=7, density_quantile=0.15)
+        mesh_out = out_dir / "scan_final_hires_v02cm_mesh.ply"
+        o3d.io.write_triangle_mesh(str(mesh_out), mesh)
+        print(f"  Mesh sauvegardé  : {mesh_out}")
+    except Exception as e:
+        print(f"[PostTraitement] Génération mesh échouée : {e}")
+
+    print("="*60)
+
+
+# =============================================================================
 # Point d'entrée
 # =============================================================================
 
@@ -412,6 +468,9 @@ def main():
         with open(summary_path, 'w') as f:
             json.dump(summary, f, indent=2)
         print(f"\nRésumé sauvegardé : {summary_path}")
+
+        # ── Post-traitement 3D automatique ────────────────────────────────────
+        _auto_generate_3d(scan_log, args.output_dir)
 
     finally:
         print("\nFermeture connexion SSH…")

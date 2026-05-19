@@ -105,7 +105,7 @@ def refusion(log_path: Path, voxel: float, depth_max: float) -> o3d.geometry.Poi
     return pcd
 
 
-def make_mesh(pcd: o3d.geometry.PointCloud, poisson_depth: int) -> o3d.geometry.TriangleMesh:
+def make_mesh(pcd: o3d.geometry.PointCloud, poisson_depth: int, density_quantile: float = 0.15) -> o3d.geometry.TriangleMesh:
     pcd_clean, _ = pcd.remove_statistical_outlier(nb_neighbors=20, std_ratio=2.0)
     print(f"  Après nettoyage : {len(pcd_clean.points):,} points")
 
@@ -121,7 +121,7 @@ def make_mesh(pcd: o3d.geometry.PointCloud, poisson_depth: int) -> o3d.geometry.
     )
 
     density_arr = np.asarray(densities)
-    mesh.remove_vertices_by_mask(density_arr < np.quantile(density_arr, 0.05))
+    mesh.remove_vertices_by_mask(density_arr < np.quantile(density_arr, density_quantile))
     print(f"  Mesh : {len(mesh.vertices):,} sommets, {len(mesh.triangles):,} triangles")
 
     if pcd.has_colors():

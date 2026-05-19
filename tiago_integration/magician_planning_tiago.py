@@ -201,12 +201,18 @@ def compute_magician_trajectory_tiago(
     full_pc_idx     = torch.zeros(0, 1, device=device)
     coverage_evolution = []
     pose_i = 0
-    _skipped_poses: set = set()  # indices skippés via [s], exclus du beam search
+    _skipped_poses: set = set()    # indices skippés via [s] ou navigation échouée
+    _failed_base_keys: set = set() # bases (X,Y,azim) inaccessibles → tous tilts exclus
 
     def _pose_key(idx) -> tuple:
         if hasattr(idx, 'cpu'):
             return tuple(idx.cpu().tolist())
         return tuple(idx) if hasattr(idx, '__iter__') else (idx,)
+
+    def _base_key(pose_arr) -> tuple:
+        """Clé de position de base : (X_mag, Y_mag, azim_deg) arrondie à 2 décimales.
+        Même base = même (x,y,theta_robot), peu importe le head tilt."""
+        return (round(pose_arr[0], 2), round(pose_arr[1], 2), round(pose_arr[4], 2))
 
     # ── Fermetures partagées ──────────────────────────────────────────────────
 
@@ -535,6 +541,8 @@ def compute_magician_trajectory_tiago(
                     if _pose_key(row) in _skipped_poses:
                         continue
                     neighbor_pose, _ = camera.get_pose_from_idx(row)
+                    if _base_key(tuple(neighbor_pose.cpu().numpy())) in _failed_base_keys:
+                        continue
                     X_neighbor, V_neighbor, fov_neighbor = (
                         camera.get_camera_parameters_from_pose(neighbor_pose)
                     )
@@ -630,6 +638,9 @@ def compute_magician_trajectory_tiago(
             break
 
         best_trajectory = beams[0]['trajectory']
+        if not best_trajectory:
+            print("No valid trajectory found — toutes les poses accessibles sont épuisées.")
+            break
         next_idx        = best_trajectory[0]
         next_pose, _    = camera.get_pose_from_idx(next_idx)
         print(f"move one step: pose_idx = {next_idx}")
@@ -653,16 +664,42 @@ def compute_magician_trajectory_tiago(
                 except Exception:
                     pass
                 print(f"{'='*60}")
-                ans = input(
-                    "  [ENTRÉE] confirmer  [s] passer  [q] quitter : "
-                ).strip().lower()
+                while True:
+                    ans = input(
+                        "  [ENTRÉE] confirmer  [s] passer  [v] voir nuage  [q] quitter : "
+                    ).strip().lower()
+                    if ans == 'q':
+                        print("[MAGICIAN] Arrêt demandé par l'utilisateur.")
+                        break
+                    elif ans == 's':
+                        _skipped_poses.add(_pose_key(next_idx))
+                        print(f"[MAGICIAN] Pose {next_idx} passée (exclue pour ce run).")
+                        pose_i += 1
+                        break
+                    elif ans == 'v':
+                        if tsdf is not None:
+                            try:
+                                import open3d as o3d
+                                import numpy as np
+                                pts_tensor = tsdf.extract_point_cloud()
+                                pts_np = pts_tensor.cpu().numpy() if hasattr(pts_tensor, 'cpu') else np.asarray(pts_tensor)
+                                pcd = o3d.geometry.PointCloud()
+                                pcd.points = o3d.utility.Vector3dVector(pts_np[:, :3])
+                                print("[View] Fermer la fenêtre pour continuer…")
+                                o3d.visualization.draw_geometries(
+                                    [pcd],
+                                    window_name=f"TSDF — pose {pose_i}",
+                                )
+                            except Exception as e:
+                                print(f"[View] Erreur Open3D : {e}")
+                        else:
+                            print("[View] TSDF non disponible (--no_tsdf).")
+                        continue  # reboucle sur le même input
+                    else:
+                        break  # ENTRÉE ou autre → confirmer
                 if ans == 'q':
-                    print("[MAGICIAN] Arrêt demandé par l'utilisateur.")
                     break
-                elif ans == 's':
-                    _skipped_poses.add(_pose_key(next_idx))
-                    print(f"[MAGICIAN] Pose {next_idx} passée (exclue pour ce run).")
-                    pose_i += 1
+                if ans == 's':
                     continue
 
             success = bridge.execute_goal(tuple(next_pose.cpu().numpy()))
@@ -698,10 +735,15 @@ def compute_magician_trajectory_tiago(
                             "réutilisation de la frame précédente."
                         )
             else:
+                pose_arr = tuple(next_pose.cpu().numpy())
+                _skipped_poses.add(_pose_key(next_idx))
+                bk = _base_key(pose_arr)
+                _failed_base_keys.add(bk)
                 print(
                     f"[Maillon4] Navigation échouée pour la pose {next_idx} — "
-                    "non marquée visitée, beam search tentera une autre pose."
+                    f"blacklistée (idx + base {bk})."
                 )
+                continue  # échec : ne compte pas comme une pose réalisée
 
         else:
             # Fallback simulation : interpolation + capture via mesh.

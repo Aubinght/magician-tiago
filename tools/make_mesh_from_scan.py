@@ -32,7 +32,7 @@ def transfer_colors(pcd: o3d.geometry.PointCloud, mesh: o3d.geometry.TriangleMes
     mesh.vertex_colors = o3d.utility.Vector3dVector(np.array(vertex_colors))
 
 
-def make_mesh(input_ply: Path, poisson_depth: int = 9) -> Path:
+def make_mesh(input_ply: Path, poisson_depth: int = 9, density_quantile: float = 0.05) -> Path:
     output_ply = input_ply.parent / (input_ply.stem + "_mesh.ply")
     if output_ply.exists():
         print(f"  Attention : {output_ply.name} existe déjà, il sera écrasé.")
@@ -70,7 +70,7 @@ def make_mesh(input_ply: Path, poisson_depth: int = 9) -> Path:
 
         # Supprime les triangles à faible densité (artefacts en bords du scan)
         density_arr = np.asarray(densities)
-        threshold = np.quantile(density_arr, 0.05)
+        threshold = np.quantile(density_arr, density_quantile)
         to_remove = density_arr < threshold
         mesh.remove_vertices_by_mask(to_remove)
         print(f"  Mesh : {len(mesh.vertices):,} sommets, {len(mesh.triangles):,} triangles")
@@ -125,6 +125,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("input_ply", help="Chemin vers scan_final.ply")
     parser.add_argument("--depth", type=int, default=9, help="Profondeur Poisson (7-11, défaut 9)")
+    parser.add_argument("--density-quantile", type=float, default=0.05, help="Fraction de triangles faible densité supprimés (défaut 0.05, essayer 0.10-0.20)")
     parser.add_argument("--no-view", action="store_true", help="Ne pas ouvrir la visu Open3D")
     args = parser.parse_args()
 
@@ -132,7 +133,7 @@ def main() -> None:
     if not input_path.exists():
         sys.exit(f"Fichier introuvable : {input_path}")
 
-    mesh_path = make_mesh(input_path, poisson_depth=args.depth)
+    mesh_path = make_mesh(input_path, poisson_depth=args.depth, density_quantile=args.density_quantile)
 
     if not args.no_view:
         visualize(mesh_path)
