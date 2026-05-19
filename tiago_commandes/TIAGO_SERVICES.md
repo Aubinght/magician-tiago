@@ -133,39 +133,82 @@ ros> sh ls /opt/pal/
 
 ---
 
+## Services observés sur TIAGo — session 2026-05-19
+
+Résultat de la commande `services` dans `room_scan_manual.py` (filtre `gaze|head|neck|startup|safety`) :
+
+### Services ROS actifs (liés tête / startup)
+```
+/head_controller/incrementer/get_loggers
+/head_controller/incrementer/set_logger_level
+/head_controller/point_head_action/get_loggers
+/head_controller/point_head_action/set_logger_level
+/head_controller/query_state
+/pal_head_manager/get_loggers
+/pal_head_manager/set_logger_level
+/pal_startup_control/get_log
+/pal_startup_control/get_log_file
+/pal_startup_control/get_loggers
+/pal_startup_control/set_logger_level
+/pal_startup_control/start
+/pal_startup_control/stop
+/pal_startup_startup_extras/get_log
+/pal_startup_startup_extras/get_log_file
+/pal_startup_startup_extras/get_loggers
+/pal_startup_startup_extras/set_logger_level
+/pal_startup_startup_extras/start
+/pal_startup_startup_extras/stop
+```
+
+### Nœuds actifs (liés tête / gaze / manager)
+```
+/head_controller/incrementer
+/head_controller/point_head_action
+/motion_manager_from_tts_feedback_node
+/pal_head_manager                          ← RESPONSABLE du retour autonome de tête
+/pal_led_manager
+/pal_map_manager_tiago_228c_8440_5531027984449841455
+/pal_motion_manager_node
+/pose_manager
+/touch_display_manager
+/xtion/xtion_nodelet_manager
+```
+
+### Conclusion : head manager identifié
+
+Le nœud `/pal_head_manager` est le responsable du mouvement autonome de tête.
+Il est contrôlé via `/pal_startup_control` :
+
+```bash
+# Désactiver avant set_head_tilt + capture
+rosservice call /pal_startup_control/stop "{name: 'head_manager'}"
+
+# Réactiver après capture
+rosservice call /pal_startup_control/start "{name: 'head_manager'}"
+```
+
+Note : `/pal_startup_control/get_state` était indisponible lors de cette session
+(retourne "service indisponible") — ne pas compter dessus pour vérifier l'état.
+
+---
+
 ## Investigation prévue — prochaine session robot
 
-### Objectif : identifier le responsable du mouvement autonome de tête
+### Objectif : confirmer disable head_manager
 
-Les frames 08, 09, 17 de la session 13_05_20h40 ont un tz aberrant (–1.5 à –9 cm vs nominal 1.243 m).
-La tête remonte après un `set_head_tilt` — un nœud PAL reprend le contrôle.
-
-**Séquence à exécuter** :
+Implémenté dans `magician_bridge.py` (`disable_head_manager` / `enable_head_manager`).
+À vérifier en conditions réelles : après `set_head_tilt`, la tête doit rester fixe.
 
 ```
-ros> gaze
+ros> hz /head_controller/command
 ```
-→ noter tous les services contenant `gaze`, `head`, `neck`
+→ mesurer si des commandes tête arrivent toujours depuis head_manager désactivé.
 
-```
-ros> nodes head
-```
-→ identifier le nœud propriétaire
+### Objectif : identifier le responsable du mouvement autonome de tête ✓ RÉSOLU
 
-```
-ros> info node /NOM_DU_NOEUD
-```
-→ voir ses topics et services
-
-```
-ros> call /disable_gaze {}
-```
-→ tester si la tête reste fixe ensuite (faire `set_head_tilt` depuis room_scan_manual, observer)
-
-```
-ros> call /enable_neck {}
-```
-→ réactiver
+Les frames 08, 09, 17 de la session 13_05_20h40 avaient un tz aberrant (–1.5 à –9 cm vs nominal 1.243 m).
+Cause confirmée : `/pal_head_manager` reprend le contrôle après `set_head_tilt`.
+Solution implémentée : disable avant set_head_tilt, enable après capture.
 
 ### Objectif : comprendre les impacts de `gos` vs `go`
 

@@ -79,7 +79,7 @@ from telecommande.capture_rgbd_pose import capture_rgbd_with_pose_fk
 from telecommande.goto_safe import goto_safe
 from telecommande.set_pose import set_pose
 from telecommande.get_current_pose import get_current_pose
-from magician_bridge import navigate_to, set_head_tilt
+from magician_bridge import navigate_to, set_head_tilt, head_capture_context
 from tiago_integration.tsdf_fusion import TSDFFusion
 from tiago_integration.rtabmap_pose import RtabmapPoseWrapper
 
@@ -579,8 +579,8 @@ class RoomScanner:
             return False
         print(f"[Scanner] Arrivé. Inclinaison tête → {head_tilt_deg:.1f}°...")
         time.sleep(0.3)
-        set_head_tilt(self.client, tilt_rad, 0.0)
-        result = self.capture_and_integrate(command="go", commanded_head_tilt_rad=tilt_rad)
+        with head_capture_context(self.client, tilt_rad):
+            result = self.capture_and_integrate(command="go", commanded_head_tilt_rad=tilt_rad)
         return result is not None
 
     def navigate_and_capture_safe(
@@ -623,8 +623,8 @@ class RoomScanner:
 
         print(f"[Scanner] Inclinaison tête → {head_tilt_deg:.1f}°...")
         time.sleep(0.3)
-        set_head_tilt(self.client, tilt_rad, 0.0)
-        result = self.capture_and_integrate(command="gos", commanded_head_tilt_rad=tilt_rad)
+        with head_capture_context(self.client, tilt_rad):
+            result = self.capture_and_integrate(command="gos", commanded_head_tilt_rad=tilt_rad)
         return result is not None
 
     # ------------------------------------------------------------------

@@ -160,10 +160,14 @@ class RobotCaptureProvider:
         self,
         head_tilt_rad: Optional[float] = None,
     ) -> Optional[CaptureResult]:
-        from tiago_commandes.telecommande.capture_rgbd_pose import (
-            capture_rgbd_with_pose_fk,
-        )
-        result = capture_rgbd_with_pose_fk(self._client, head_tilt_rad=head_tilt_rad)
+        from tiago_commandes.telecommande.capture_rgbd_pose import capture_rgbd_with_pose_fk
+        from tiago_commandes.magician_bridge import head_capture_context
+
+        if head_tilt_rad is not None:
+            with head_capture_context(self._client, head_tilt_rad):
+                result = capture_rgbd_with_pose_fk(self._client, head_tilt_rad=head_tilt_rad)
+        else:
+            result = capture_rgbd_with_pose_fk(self._client, head_tilt_rad=None)
         if result is None:
             return None
         result.setdefault('head_joints', {'head_1': None, 'head_2': None})

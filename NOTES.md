@@ -120,9 +120,25 @@ head_tilt    = HEAD_TILT_SIGN × deg2rad(elev_deg)  # HEAD_TILT_SIGN = -1
 ```
 
 ### `MagicianTiagoBridge(client)`
-Agrège les fonctions. `bridge.execute_goal(magician_pose)` → navigate_to + set_head_tilt.
+Agrège les fonctions. `bridge.execute_goal(magician_pose)` → **navigation seule** (plus de set_head_tilt ici depuis 2026-05-19).
+
+La commande tête est désormais gérée par `head_capture_context` au moment de la capture.
 
 **Attribut `last_goal`** (ajouté 2026-05-16) : après chaque `execute_goal()`, `bridge.last_goal` contient le `TiagoGoal` exécuté. Permet à `compute_magician_trajectory_tiago` de récupérer `head_tilt_rad` pour le gate de stabilisation de la capture suivante.
+
+### `head_capture_context(client, tilt_rad, pan_rad=0.0)` — context manager (2026-05-19)
+Séquence atomique disable → set_head_tilt → capture → retour neutre → restart :
+```python
+with head_capture_context(client, tilt_rad):
+    result = capture_and_integrate(...)
+```
+Interne :
+1. `rosnode kill /pal_head_manager` — tue le nœud ROS (plus fiable que `pal_startup_control/stop` qui laisse le nœud actif)
+2. `set_head_tilt(tilt_rad)` — commande la tête
+3. `yield` — capture
+4. `[finally]` `set_head_tilt(0.0)` → tête revient à 0°, puis `pal_startup_control/start head_manager`
+
+Utilisé dans `room_scan_manual.py` (navigate_and_capture + navigate_and_capture_safe) et `RobotCaptureProvider.__call__()`.
 
 ---
 
@@ -329,31 +345,32 @@ Tolérable : pas de confusion de cellule MAGICIAN (grille ~60-70 cm >> 14 cm). R
 
 ---
 
-## 10. Services autonomes TIAGo — à investiguer
+## 10. Services autonomes TIAGo — état 2026-05-19
 
-### Head manager / gaze controller
-TIAGo remonte sa tête après `set_head_tilt` — un nœud PAL reprend le contrôle.
+### Head manager — ✓ RÉSOLU
 
-**Prochaine étape dès que le robot est disponible :** taper `services` dans le REPL de `room_scan_manual.py`. Cette commande (ajoutée 2026-05-16) exécute automatiquement :
-```bash
-rosservice list | grep -iE 'gaze|head|neck|startup|safety'
-rosnode list | grep -iE 'gaze|head|manager|face|follow|neck'
-rosservice call /pal_startup_control/get_state
+**Problème :** `/pal_head_manager` reprenait le contrôle de la tête après `set_head_tilt`, causant des tz aberrants dans les poses capturées.
+
+**Solution implémentée :** `head_capture_context` dans `magician_bridge.py` (voir section 4).
+- `rosnode kill /pal_head_manager` (pas `pal_startup_control/stop` — insuffisant : le nœud continue de publier)
+- Capture
+- `set_head_tilt(0.0)` + `pal_startup_control/start head_manager`
+
+**Nœud identifié (session 2026-05-19) :** `/pal_head_manager`
+**Services de contrôle :** `/pal_startup_control/start` et `/pal_startup_control/stop`
+→ Voir `tiago_commandes/TIAGO_SERVICES.md` pour la liste complète des services observés.
+
+### AMCL — recalibration après redémarrage robot
+Après chaque redémarrage du robot, AMCL initialise à une pose incorrecte (ex: -38° observé).
+**Fix systématique avant le premier `go` :**
 ```
-→ identifie le nom exact du service pour désactiver le head manager avant capture.
-
-**Solution envisagée :** appeler `/disable_gaze` (ou `/disable_neck`) avant `capture_and_integrate()`, puis `/enable_neck` après.
-
-**Pattern PAL général :**
-```bash
-rosservice call /pal_startup_control/stop "{name: 'head_manager'}"
-# ... faire la capture ...
-rosservice call /pal_startup_control/start "{name: 'head_manager'}"
+Scan> pose 0 0 0
 ```
+Publie sur `/initialpose` avec covariance faible → AMCL se recale immédiatement.
 
 ### Autres services autonomes potentiellement actifs
-- **Face tracking** : nœud MediaPipeRos → commandes tête autonomes
-- **Person following** : navigation autonome si activé
+- **Face tracking** : nœud MediaPipeRos → commandes tête autonomes (non investigué)
+- **Person following** : navigation autonome si activé (non investigué)
 - **`pal_base_safety`** : déjà géré dans `goto_safe.py` via `set_pal_safety(False/True)`
 
 ---

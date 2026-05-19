@@ -72,6 +72,7 @@ RÉFÉRENCES
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -437,6 +438,51 @@ print('HEAD_RESULT:SUCCESS')
 
 
 # =============================================================================
+# Head manager — context manager pour la séquence set_head_tilt + capture
+# =============================================================================
+
+@contextmanager
+def head_capture_context(client, tilt_rad: float, pan_rad: float = 0.0):
+    """
+    Context manager : désactive /pal_head_manager, commande la tête, puis
+    réactive le manager après la capture (même en cas d'exception).
+
+    Usage :
+        with head_capture_context(client, tilt_rad):
+            result = capture_and_integrate(...)
+
+    Séquence interne :
+        1. disable_head_manager   → /pal_head_manager ne reprend plus le contrôle
+        2. set_head_tilt          → commande les joints tête
+        3. yield                  → la capture se déroule
+        4. [finally] enable + log → /pal_head_manager relancé, message confirmant la photo
+    """
+    # rosnode kill est plus fiable que pal_startup_control/stop :
+    # stop arrête la supervision PAL mais le nœud ROS continue de publier.
+    # kill arrête le nœud ROS lui-même → plus aucune commande tête parasite.
+    try:
+        out, _ = client.execute_command("rosnode kill /pal_head_manager")
+        print(f"[head_manager] killed — {(out or '').strip() or 'ok'}")
+    except Exception as exc:
+        print(f"[head_manager] kill failed (non-fatal): {exc}")
+
+    set_head_tilt(client, tilt_rad, pan_rad)
+
+    try:
+        yield
+        print("[Scanner] Photo prise — retour tête position neutre.")
+    finally:
+        set_head_tilt(client, 0.0, 0.0)
+        try:
+            out, _ = client.execute_command(
+                "rosservice call /pal_startup_control/start \"{name: 'head_manager'}\""
+            )
+            print(f"[head_manager] restarted — {(out or '').strip() or 'ok'}")
+        except Exception as exc:
+            print(f"[head_manager] restart failed (non-fatal): {exc}")
+
+
+# =============================================================================
 # MagicianTiagoBridge — point d'entrée unique pour la boucle MAGICIAN
 # =============================================================================
 
@@ -535,14 +581,6 @@ class MagicianTiagoBridge:
         if not nav_ok:
             print("[MagicianBridge] Navigation échouée — goal abandonné.")
             return False
-
-        if set_head:
-            print(
-                f"[MagicianBridge] Orientation tête → "
-                f"tilt={math.degrees(goal.head_tilt_rad):.1f}° "
-                f"pan={math.degrees(goal.head_pan_rad):.1f}°"
-            )
-            set_head_tilt(self.client, goal.head_tilt_rad, goal.head_pan_rad)
 
         return True
 
