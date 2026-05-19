@@ -160,29 +160,33 @@ class TSDFFusion:
                            from the TF tree (camera_depth_optical_frame →
                            map or odom).
         """
-        depth_mm = (depth_np * 1000.0).astype(np.uint16)
-        depth_img = o3d.geometry.Image(depth_mm)
-        color_img = o3d.geometry.Image(color_np)
-
         if self.use_gpu:
-            self._integrate_gpu(depth_img, color_img, intrinsic_o3d, extrinsic_4x4)
+            self._integrate_gpu(depth_np, color_np, intrinsic_o3d, extrinsic_4x4)
         else:
+            depth_mm = (depth_np * 1000.0).astype(np.uint16)
+            depth_img = o3d.geometry.Image(depth_mm)
+            color_img = o3d.geometry.Image(color_np)
             self._integrate_cpu(depth_img, color_img, intrinsic_o3d, extrinsic_4x4)
 
-    def _integrate_gpu(self, depth_img, color_img, intrinsic_o3d, extrinsic_4x4):
+    def _integrate_gpu(self, depth_np, color_np, intrinsic_o3d, extrinsic_4x4):
         import open3d.core as o3c
-        import open3d.core as o3c
+        dev = o3c.Device("CUDA:0")
+        # (float32, float32) path — only combination supported by this Open3D build
+        # depth: (H, W, 1) float32 metres — from_legacy ensures correct 3D shape
+        depth_img = o3d.geometry.Image(np.ascontiguousarray(depth_np.astype(np.float32)))
         depth_t = o3d.t.geometry.Image.from_legacy(depth_img).cuda()
-        color_t = o3d.t.geometry.Image.from_legacy(color_img).cuda().to(o3c.float32)
+        # color: (H, W, 3) float32 [0, 1]
+        color_f32 = np.ascontiguousarray(color_np.astype(np.float32) / 255.0)
+        color_t = o3d.t.geometry.Image(o3c.Tensor(color_f32, device=dev))
         intr = o3c.Tensor(intrinsic_o3d.intrinsic_matrix, dtype=o3c.float64)
         extr = o3c.Tensor(extrinsic_4x4, dtype=o3c.float64)
         frustum_block_coords = self._vbg.compute_unique_block_coordinates(
             depth_t, intr, extr,
-            depth_scale=1000.0, depth_max=self.depth_max,
+            depth_scale=1.0, depth_max=self.depth_max,
         )
         self._vbg.integrate(
             frustum_block_coords, depth_t, color_t,
-            intr, extr, depth_scale=1000.0, depth_max=self.depth_max,
+            intr, extr, depth_scale=1.0, depth_max=self.depth_max,
         )
 
     def _integrate_cpu(self, depth_img, color_img, intrinsic_o3d, extrinsic_4x4):
@@ -199,7 +203,7 @@ class TSDFFusion:
     # ------------------------------------------------------------------
 
     def extract_point_cloud(self,
-                            weight_threshold: float = 1.0) -> torch.Tensor:
+                            weight_threshold: float = 0.5) -> torch.Tensor:
         """
         Extract the reconstructed surface as a point cloud.
 
@@ -215,7 +219,7 @@ class TSDFFusion:
         """
         if self.use_gpu:
             pcd = self._vbg.extract_point_cloud(
-                weight_threshold=weight_threshold
+                weight_threshold=weight_threshold  # float32 path: confidence in [0,1), use 0.5
             )
             pts = pcd.point.positions.cpu().numpy()
         else:

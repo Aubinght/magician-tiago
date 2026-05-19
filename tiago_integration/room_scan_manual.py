@@ -316,7 +316,7 @@ def intrinsics_to_o3d(info: dict) -> o3d.camera.PinholeCameraIntrinsic:
 # Extraction colorée depuis TSDFFusion
 # ---------------------------------------------------------------------------
 
-def extract_colored_pcd(tsdf: TSDFFusion, weight_threshold: float = 1.0) -> o3d.geometry.PointCloud:
+def extract_colored_pcd(tsdf: TSDFFusion, weight_threshold: float = 0.5) -> o3d.geometry.PointCloud:
     """Extrait le nuage de points coloré du volume TSDF.
 
     Retourne un o3d.geometry.PointCloud avec .points et .colors remplis.
