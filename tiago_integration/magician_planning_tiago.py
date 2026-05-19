@@ -85,6 +85,8 @@ from typing import TYPE_CHECKING, Optional
 # Rendre la racine du repo importable quand ce fichier est exécuté seul.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import math
+import sys
 import torch
 from macarons.utility.macarons_utils import *          # fill_surface_scene, get_camera_RT, …
 from macarons.utility.magician_utils import *           # line_segment_*, …
@@ -128,6 +130,7 @@ def compute_magician_trajectory_tiago(
     capture_fn: Optional["CaptureFn"] = None,
     camera_intrinsics: Optional["CameraIntrinsics"] = None,
     output_dir: str = "output_tiago_planning",
+    interactive: bool = True,
 ):
     """
     Remplaçant drop-in de compute_magician_trajectory adapté pour TIAGo.
@@ -156,6 +159,11 @@ def compute_magician_trajectory_tiago(
     output_dir : str
         Répertoire où les fichiers .pt intermédiaires sont écrits (mode réel).
         Créé automatiquement.  Défaut : 'output_tiago_planning/'.
+
+    interactive : bool
+        Si True, affiche la prochaine pose planifiée et demande confirmation
+        avant d'envoyer le robot.  [ENTRÉE] = confirmer, [s] = passer cette
+        pose, [q] = arrêter la boucle.  Ignoré si bridge est None.
 
     Tous les autres arguments sont identiques à compute_magician_trajectory.
 
@@ -617,6 +625,34 @@ def compute_magician_trajectory_tiago(
 
         # ── Navigation + capture ──────────────────────────────────────────────
         if bridge is not None:
+            # ── Mode interactif : confirmation avant d'envoyer le robot ──────
+            if interactive:
+                pose_arr = tuple(next_pose.cpu().numpy())
+                print(f"\n{'='*60}")
+                print(f"[MAGICIAN] Prochaine pose : idx={next_idx}")
+                print(f"  MAGICIAN : {[f'{v:.3f}' for v in pose_arr]}")
+                try:
+                    from tiago_commandes.magician_bridge import magician_goal_to_tiago
+                    goal = magician_goal_to_tiago(pose_arr)
+                    print(
+                        f"  ROS      : x={goal.x_ros:.2f} m  y={goal.y_ros:.2f} m  "
+                        f"θ={math.degrees(goal.theta_ros):.0f}°  "
+                        f"tilt={math.degrees(goal.head_tilt_rad):.0f}°"
+                    )
+                except Exception:
+                    pass
+                print(f"{'='*60}")
+                ans = input(
+                    "  [ENTRÉE] confirmer  [s] passer  [q] quitter : "
+                ).strip().lower()
+                if ans == 'q':
+                    print("[MAGICIAN] Arrêt demandé par l'utilisateur.")
+                    break
+                elif ans == 's':
+                    print(f"[MAGICIAN] Pose {next_idx} passée.")
+                    pose_i += 1
+                    continue
+
             success = bridge.execute_goal(tuple(next_pose.cpu().numpy()))
 
             if success:

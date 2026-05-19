@@ -1,0 +1,365 @@
+"""
+Robot réel — boucle MAGICIAN complète sur TIAGo physique.
+
+Ce script est l'équivalent de run_dry_run.py pour le déploiement réel.
+Il remplace les test doubles par les implémentations production :
+  - MagicianTiagoBridge   : navigation SSH vers TIAGo.
+  - RobotCaptureProvider  : capture RGB-D + pose FK depuis TIAGo.
+
+Le mode interactif (--interactive, activé par défaut) demande confirmation
+avant chaque déplacement : [ENTRÉE] confirmer, [s] passer, [q] quitter.
+
+Usage
+-----
+    conda activate cloudspace
+    python tiago_integration/run_real.py \\
+        --host 10.68.0.1 \\
+        --config configs/test/test_tiago_room_config.json \\
+        --output_dir output_real/
+
+Arguments
+---------
+--host            : IP du robot TIAGo (défaut : 10.68.0.1)
+--user            : Utilisateur SSH (défaut : pal)
+-c / --config     : Config JSON (défaut : test_tiago_room_config.json)
+--output_dir      : Répertoire pour .pt intermédiaires et résultats
+--n_poses         : Surcharge params.n_poses_in_trajectory
+--start_cam_idx   : Index de la pose de départ dans la grille MAGICIAN
+--no_tsdf         : Désactiver l'intégration TSDF
+--no_interactive  : Désactiver la confirmation manuelle avant chaque pose
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import getpass
+import json
+import os
+import sys
+
+import torch
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.abspath(os.path.join(_HERE, ".."))
+sys.path.insert(0, _ROOT)
+sys.path.insert(0, os.path.join(_ROOT, "tiago_commandes"))
+
+# Patch torch.cuda.memory_summary (même patch que run_magician_test.py).
+_orig_memory_summary = torch.cuda.memory_summary
+def _safe_memory_summary(*args, **kwargs):
+    try:
+        return _orig_memory_summary(*args, **kwargs)
+    except Exception:
+        return ""
+torch.cuda.memory_summary = _safe_memory_summary
+
+
+# =============================================================================
+# Imports MAGICIAN
+# =============================================================================
+
+from macarons.testers.magician_planning import load_params, setup_test, setup_device
+from macarons.utility.macarons_utils import (
+    Camera, Settings, Scene,
+    look_at_view_transform, get_rgb_renderer,
+)
+from pytorch3d.renderer import FoVPerspectiveCameras
+
+from tiago_integration import TSDFFusion, CameraIntrinsics, compute_magician_trajectory_tiago
+from tiago_integration.capture_provider import RobotCaptureProvider
+
+from telecommande.client import TiagoClient
+from magician_bridge import MagicianTiagoBridge
+
+
+# =============================================================================
+# Constantes chemins
+# =============================================================================
+
+_CONFIGS_DIR = os.path.join(_ROOT, "configs", "test")
+_WEIGHTS_DIR = os.path.join(_ROOT, "weights", "macarons")
+_DATA_DIR    = os.path.join(_ROOT, "data")
+
+
+# =============================================================================
+# Helpers scène / caméra (copiés depuis run_dry_run.py — sans mesh GT)
+# =============================================================================
+
+def setup_tiago_room_scenes(params, settings, device, test_resolution=0.05):
+    scene_kwargs = dict(
+        x_min             = settings.scene.x_min,
+        x_max             = settings.scene.x_max,
+        grid_l            = settings.scene.grid_l,
+        grid_w            = settings.scene.grid_w,
+        grid_h            = settings.scene.grid_h,
+        n_proxy_points    = params.n_proxy_points,
+        device            = device,
+        view_state_n_elev = params.view_state_n_elev,
+        view_state_n_azim = params.view_state_n_azim,
+        mirrored_scene    = False,
+        mirrored_axis     = None,
+    )
+    gt_scene = Scene(
+        **scene_kwargs,
+        cell_capacity   = params.surface_cell_capacity,
+        cell_resolution = test_resolution * params.scene_scale_factor,
+        feature_dim     = 3,
+    )
+    covered_scene = Scene(
+        **scene_kwargs,
+        cell_capacity   = params.surface_cell_capacity,
+        cell_resolution = test_resolution * params.scene_scale_factor,
+        feature_dim     = 1,
+    )
+    surface_scene = Scene(
+        **scene_kwargs,
+        cell_capacity   = params.surface_cell_capacity,
+        cell_resolution = None,
+        feature_dim     = 1,
+    )
+    proxy_scene = Scene(
+        **scene_kwargs,
+        cell_capacity      = params.proxy_cell_capacity,
+        cell_resolution    = params.proxy_cell_resolution,
+        feature_dim        = 1,
+        score_threshold    = params.score_threshold,
+    )
+    proxy_scene.initialize_proxy_points()
+    return gt_scene, covered_scene, surface_scene, proxy_scene
+
+
+def setup_tiago_camera(params, settings, occupied_pose_data, start_cam_idx, device, frames_path):
+    os.makedirs(frames_path, exist_ok=True)
+    R, T = look_at_view_transform(
+        [10 * params.scene_scale_factor], [30], [260],
+    )
+    fov_camera = FoVPerspectiveCameras(R=R, T=T, zfar=params.zfar, device=device)
+    renderer = get_rgb_renderer(
+        image_height            = params.image_height,
+        image_width             = params.image_width,
+        ambient_light_intensity = params.ambient_light_intensity,
+        cameras                 = fov_camera,
+        device                  = device,
+        max_faces_per_bin       = 200000,
+    )
+    camera = Camera(
+        x_min                = settings.camera.x_min,
+        x_max                = settings.camera.x_max,
+        pose_l               = settings.camera.pose_l,
+        pose_w               = settings.camera.pose_w,
+        pose_h               = settings.camera.pose_h,
+        pose_n_elev          = settings.camera.pose_n_elev,
+        pose_n_azim          = settings.camera.pose_n_azim,
+        n_interpolation_steps= params.n_interpolation_steps,
+        zfar                 = params.zfar,
+        renderer             = renderer,
+        device               = device,
+        contrast_factor      = settings.camera.contrast_factor,
+        gathering_factor     = params.gathering_factor,
+        occupied_pose_data   = occupied_pose_data,
+        save_dir_path        = frames_path,
+    )
+    camera.initialize_camera(start_cam_idx=start_cam_idx)
+    return camera
+
+
+def load_tiago_room_scene(params, device):
+    scene_dir     = os.path.join(_DATA_DIR, "scenes", "tiago_room")
+    settings_path = os.path.join(scene_dir, "settings.json")
+    pose_path     = os.path.join(scene_dir, "occupied_pose.pt")
+    if not os.path.exists(settings_path):
+        raise FileNotFoundError(
+            f"settings.json introuvable : {settings_path}\n"
+            "Lancer room_settings_generator.py pour générer la scène tiago_room."
+        )
+    with open(settings_path) as f:
+        raw_settings = json.load(f)
+    settings           = Settings(raw_settings, device, params.scene_scale_factor)
+    occupied_pose_data = torch.load(pose_path, map_location=device, weights_only=False)
+    return {'settings': settings, 'occupied_pose_data': occupied_pose_data}
+
+
+# =============================================================================
+# Point d'entrée
+# =============================================================================
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="MAGICIAN — boucle autonome sur TIAGo physique."
+    )
+    parser.add_argument("--host",   default="10.68.0.1",
+                        help="IP du robot TIAGo (défaut : 10.68.0.1)")
+    parser.add_argument("--user",   default="pal",
+                        help="Utilisateur SSH (défaut : pal)")
+    parser.add_argument("-c", "--config",
+                        default="configs/test/test_tiago_room_config.json")
+    parser.add_argument("--output_dir", default="output_real")
+    parser.add_argument("--n_poses",    type=int, default=None)
+    parser.add_argument("--start_cam_idx", type=int, default=None)
+    parser.add_argument("--no_tsdf",    action="store_true")
+    parser.add_argument("--no_interactive", action="store_true",
+                        help="Désactiver la confirmation manuelle (mode autonome total).")
+    args = parser.parse_args()
+
+    interactive = not args.no_interactive
+
+    # ── Connexion SSH ─────────────────────────────────────────────────────────
+    pw_file = os.path.join(_ROOT, "tiago_commandes", "password.txt")
+    password = None
+    if os.path.exists(pw_file):
+        with open(pw_file) as f:
+            password = f.read().strip()
+    if not password:
+        password = getpass.getpass(f"Password for {args.user}@{args.host}: ")
+
+    print(f"\nConnexion SSH → {args.user}@{args.host}…")
+    client = TiagoClient(hostname=args.host, username=args.user, password=password)
+    if not client.connect():
+        sys.exit(1)
+    print("Connecté.")
+
+    try:
+        # ── Paramètres ────────────────────────────────────────────────────────
+        params_name  = os.path.join(_ROOT, "configs", "macarons", "macarons_default_training_config.json")
+        weights_path = os.path.join(_WEIGHTS_DIR, "trained_macarons.pth")
+
+        config_path = args.config if os.path.isabs(args.config) else os.path.join(_ROOT, args.config)
+        with open(config_path) as f:
+            test_config = json.load(f)
+
+        params = load_params(params_name)
+        params.jitter_probability   = 0.
+        params.symmetry_probability = 0.
+        params.anomaly_detection    = False
+        params.numGPU               = test_config.get('numGPU', 0)
+        params.data_path            = test_config.get('dataset_path', './data')
+        params.jz                   = False
+        params.WORLD_SIZE           = 1
+        params.batch_size           = 1
+        params.total_batch_size     = 1
+        params.beam_width           = test_config.get('beam_width', 10)
+        params.beam_steps           = test_config.get('beam_steps', 10)
+        params.memory_dir_name      = "real_memory"
+
+        if args.n_poses is not None:
+            params.n_poses_in_trajectory = args.n_poses
+
+        # ── Device + modèle ───────────────────────────────────────────────────
+        device = setup_device(params, None)
+        print(f"\nDevice : {device}")
+
+        print("\nChargement du modèle MAGICIAN…")
+        _, macarons, _ = setup_test(params, weights_path, device)
+
+        # ── Scène tiago_room ──────────────────────────────────────────────────
+        print("\nChargement de la scène tiago_room…")
+        scene_data         = load_tiago_room_scene(params, device)
+        settings           = scene_data['settings']
+        occupied_pose_data = scene_data['occupied_pose_data']
+
+        start_cam_idx = (
+            args.start_cam_idx
+            if args.start_cam_idx is not None
+            else settings.camera.start_positions[0]
+        )
+        print(f"Start cam idx : {start_cam_idx}")
+
+        test_resolution = test_config.get('test_resolution', 0.05)
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        gt_scene, covered_scene, surface_scene, proxy_scene = setup_tiago_room_scenes(
+            params, settings, device, test_resolution=test_resolution,
+        )
+
+        # ── Camera ────────────────────────────────────────────────────────────
+        frames_path = os.path.join(args.output_dir, "frames_cache")
+        camera = setup_tiago_camera(
+            params, settings, occupied_pose_data,
+            start_cam_idx, device, frames_path,
+        )
+        print(f"Camera pos: {camera.X_cam_history[0]}, view: {camera.V_cam_history[0]}")
+
+        # ── TSDF ──────────────────────────────────────────────────────────────
+        tsdf = None
+        if not args.no_tsdf:
+            tsdf = TSDFFusion(
+                x_min      = settings.scene.x_min,
+                x_max      = settings.scene.x_max,
+                voxel_size = test_resolution,
+                use_gpu    = False,
+            )
+            print(f"TSDFFusion initialisé (GPU={tsdf.use_gpu}, voxel={tsdf.voxel_size} m)")
+
+        # ── Bridge + capture (robot réel) ─────────────────────────────────────
+        bridge     = MagicianTiagoBridge(client)
+        capture_fn = RobotCaptureProvider(client)
+        intrinsics = CameraIntrinsics()
+
+        print(f"\nOutput dir : {os.path.abspath(args.output_dir)}")
+        print(f"n_poses    : {params.n_poses_in_trajectory}")
+        if interactive:
+            print("Mode interactif : confirmation avant chaque pose ([ENTRÉE]/[s]/[q])")
+        else:
+            print("Mode autonome : pas de confirmation (--no_interactive)")
+
+        # ── IMPORTANT : recaler AMCL avant de démarrer ────────────────────────
+        print("\n" + "!"*60)
+        print("RAPPEL : si le robot vient d'être redémarré, recaler AMCL d'abord :")
+        print("  python tiago_integration/room_scan_manual.py")
+        print("  Scan> pose 0 0 0")
+        print("!"*60)
+        input("\nAppuyer sur ENTRÉE pour lancer la boucle MAGICIAN… ")
+
+        # ── Boucle de trajectoire ─────────────────────────────────────────────
+        print("\n" + "="*60)
+        print("MAGICIAN — boucle autonome sur TIAGo")
+        print("="*60 + "\n")
+
+        with torch.no_grad():
+            results = compute_magician_trajectory_tiago(
+                params, macarons, camera,
+                gt_scene, surface_scene, proxy_scene, covered_scene,
+                mesh=None, intersector=None,
+                device=device, settings=settings,
+                test_resolution       = test_resolution,
+                use_perfect_depth_map = False,
+                compute_collision     = False,
+                tsdf                  = tsdf,
+                bridge                = bridge,
+                capture_fn            = capture_fn,
+                camera_intrinsics     = intrinsics,
+                output_dir            = args.output_dir,
+                interactive           = interactive,
+            )
+
+        coverage_evolution, X_cam_history, V_cam_history, full_pc, _, _ = results
+
+        # ── Rapport ───────────────────────────────────────────────────────────
+        print("\n" + "="*60)
+        print("MAGICIAN TERMINÉ")
+        print("="*60)
+        print(f"  Poses visitées   : {len(camera.X_cam_history)}")
+        print(f"  Points cloud     : {full_pc.shape[0]}")
+        print(f"  Couverture finale: {coverage_evolution[-1]:.3f}")
+
+        os.makedirs(args.output_dir, exist_ok=True)
+        summary = {
+            'n_poses_visited'    : len(camera.X_cam_history),
+            'n_points_cloud'     : full_pc.shape[0],
+            'coverage_evolution' : coverage_evolution,
+            'config'             : config_path,
+        }
+        summary_path = os.path.join(args.output_dir, "real_run_summary.json")
+        with open(summary_path, 'w') as f:
+            json.dump(summary, f, indent=2)
+        print(f"\nRésumé sauvegardé : {summary_path}")
+
+    finally:
+        print("\nFermeture connexion SSH…")
+        client.disconnect()
+
+
+if __name__ == '__main__':
+    main()

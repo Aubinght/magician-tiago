@@ -17,6 +17,7 @@ USAGE
 ─────────────────────────────────────────────────────────────────────────
 COMMANDES REPL
 ─────────────────────────────────────────────────────────────────────────
+    stop                              — ARRÊT D'URGENCE : stoppe la base immédiatement
     capture                           — capture à la position courante et intègre
     go  <x> <y> [theta_deg]          — navigue vers (x, y, θ°) puis capture
     gos <x> <y> [theta_deg] [dist_m] — idem go, avec détection de collision
@@ -565,6 +566,8 @@ class RoomScanner:
     # Navigation + capture
     # ------------------------------------------------------------------
 
+
+
     def navigate_and_capture(
         self, x: float, y: float, theta_deg: float = 0.0, head_tilt_deg: float = 0.0
     ) -> bool:
@@ -796,6 +799,47 @@ head_tilt_deg en degrés (0 = neutre, positif = vers le bas — défaut 0).
 """
 
 
+def _emergency_stop(client) -> None:
+    """Publie vitesse zéro + annule le goal MoveBase actif."""
+    remote_code = """
+import rospy
+import actionlib
+from geometry_msgs.msg import Twist
+from move_base_msgs.msg import MoveBaseAction
+
+try:
+    rospy.init_node('ssh_estop', anonymous=True, disable_signals=True)
+except Exception:
+    pass
+
+pub = rospy.Publisher('/mobile_base_controller/cmd_vel', Twist, queue_size=1)
+rospy.sleep(0.2)
+for _ in range(10):
+    pub.publish(Twist())
+    rospy.sleep(0.05)
+
+try:
+    ac = actionlib.SimpleActionClient('move_base', MoveBaseAction)
+    if ac.wait_for_server(rospy.Duration(1.0)):
+        ac.cancel_all_goals()
+except Exception:
+    pass
+
+print('ESTOP:OK')
+"""
+    remote_path = "/tmp/tiago_estop.py"
+    try:
+        with client.sftp.file(remote_path, "w") as f:
+            f.write(remote_code)
+        out, _ = client.execute_command(f"python3 {remote_path}")
+        if "ESTOP:OK" in (out or ""):
+            print("[STOP] Robot arrêté.")
+        else:
+            print(f"[STOP] Réponse : {out}")
+    except Exception as exc:
+        print(f"[STOP] Erreur : {exc}")
+
+
 def run_repl(scanner: RoomScanner) -> None:
     print(_HELP)
     print("  TIAGo connecté. Commencer par 'capture' ou 'go <x> <y>'.")
@@ -886,6 +930,8 @@ def run_repl(scanner: RoomScanner) -> None:
                 print("  Valeurs invalides — x, y et theta doivent être des nombres.")
                 continue
             set_pose(scanner.client, x, y, math.radians(theta))
+        elif cmd == "stop":
+            _emergency_stop(scanner.client)
         elif cmd == "save":
             path = parts[1] if len(parts) > 1 else None
             scanner.save_final_ply(path)
