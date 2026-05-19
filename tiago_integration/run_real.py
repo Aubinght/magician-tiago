@@ -237,6 +237,8 @@ def main():
     parser.add_argument("--no_tsdf",    action="store_true")
     parser.add_argument("--no_interactive", action="store_true",
                         help="Désactiver la confirmation manuelle (mode autonome total).")
+    parser.add_argument("--view", action="store_true",
+                        help="Ouvrir une fenêtre Open3D de visualisation temps réel du TSDF.")
     args = parser.parse_args()
 
     interactive = not args.no_interactive
@@ -357,6 +359,15 @@ def main():
         print("MAGICIAN — boucle autonome sur TIAGo")
         print("="*60 + "\n")
 
+        live_viewer = None
+        if args.view:
+            if tsdf is None:
+                print("[LiveView] --view ignoré : TSDF désactivé (--no_tsdf).")
+            else:
+                from tiago_integration.live_viewer import LiveViewer
+                live_viewer = LiveViewer()
+                print("[LiveView] Fenêtre ouverte — se met à jour après chaque capture.")
+
         with torch.no_grad():
             results = compute_magician_trajectory_tiago(
                 params, macarons, camera,
@@ -372,7 +383,11 @@ def main():
                 camera_intrinsics     = intrinsics,
                 output_dir            = args.output_dir,
                 interactive           = interactive,
+                live_viewer           = live_viewer,
             )
+
+        if live_viewer is not None:
+            live_viewer.close()
 
         coverage_evolution, X_cam_history, V_cam_history, full_pc, _, _ = results
 

@@ -131,6 +131,7 @@ def compute_magician_trajectory_tiago(
     camera_intrinsics: Optional["CameraIntrinsics"] = None,
     output_dir: str = "output_tiago_planning",
     interactive: bool = True,
+    live_viewer=None,
 ):
     """
     Remplaçant drop-in de compute_magician_trajectory adapté pour TIAGo.
@@ -320,6 +321,8 @@ def compute_magician_trajectory_tiago(
             scene_scale_factor = params.scene_scale_factor,
         )
         print(f"[Maillon4] Frame initiale sauvegardée : {_current_pt}")
+        if live_viewer is not None and tsdf is not None:
+            live_viewer.update(tsdf, "pose initiale")
 
     # ── Boucle principale ─────────────────────────────────────────────────────
 
@@ -687,6 +690,8 @@ def compute_magician_trajectory_tiago(
                             scene_scale_factor = params.scene_scale_factor,
                         )
                         print(f"[Maillon4] Frame {pose_i+1} sauvegardée : {_current_pt}")
+                        if live_viewer is not None and tsdf is not None:
+                            live_viewer.update(tsdf, f"pose {pose_i+1}")
                     else:
                         print(
                             f"[Maillon4] Capture échouée à la pose {pose_i+1} — "
