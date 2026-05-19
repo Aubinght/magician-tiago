@@ -4,3 +4,6 @@ media/
 weights/
 results/
 scene_complete/
+# Large data directories — ne pas versionner
+neuschwanstein/
+output_dry_run/
