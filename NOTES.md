@@ -69,7 +69,7 @@ tools/
 ├── correct_and_refuse.py             — Correction poses par détection sol + re-fusion
 └── generate_video.py
 
-run_dry_run.py                        — Dry run complet (FakeNavigationBridge + ScanLog)
+tiago_integration/run_dry_run.py      — Dry run complet (FakeNavigationBridge + ScanLog)
 
 data/scenes/tiago_room/
 ├── settings.json                     — Bornes pièce (4×2.5×6 m), grilles, start pos
@@ -79,22 +79,23 @@ configs/test/test_tiago_room_config.json
 
 ---
 
-## 3. État des maillons (2026-05-16)
+## 3. État des maillons (2026-05-19)
 
 | Maillon | Description | État |
 |---|---|---|
 | **1** | `navigate_to(x, y, theta)` → bool | **Implémenté** — `magician_bridge.py` |
 | **2** | Conversion goal MAGICIAN → commande TIAGo | **Implémenté + calibré** (2026-05-13) |
 | **3** | Conversion depth PNG → format .pt MAGICIAN | **Implémenté** — `depth_conversion.py` |
-| **4** | Capture réelle dans la boucle MAGICIAN | **Implémenté** (2026-05-16) — `capture_provider.py` + `frame_integration.py` + `magician_planning_tiago.py` |
+| **4** | Capture réelle dans la boucle MAGICIAN | **Implémenté + validé dry run** (2026-05-19) |
 | **5** | Branchement TSDF → `fill_surface_scene` | **Implémenté** — `magician_planning_tiago.py` |
 | **FK** | Pose caméra robuste (stabilisation tête + FK explicite) | **Implémenté** (2026-05-14) |
 
-**Priorité actuelle : dry run** — valider Maillon 4 sur données enregistrées avant test robot réel.
+**Priorité actuelle : test robot réel** — le dry run est validé, prochaine étape = brancher le vrai TIAGo.
 
 ```bash
 conda activate cloudspace
 python tiago_integration/run_dry_run.py \
+  -c configs/test/test_tiago_room_config.json \
   --scan_log output_scan/13_05_20h40/scan_log.json \
   --output_dir output_dry_run/ \
   --n_poses 5
@@ -186,12 +187,39 @@ Quand `bridge=None` ou `capture_fn=None`, la boucle est **identique à l'origina
 ```bash
 conda activate cloudspace
 python tiago_integration/run_dry_run.py \
+  -c configs/test/test_tiago_room_config.json \
   --scan_log output_scan/13_05_20h40/scan_log.json \
   --output_dir output_dry_run/ \
   --n_poses 5
 ```
 
 Résultat : `output_dry_run/dry_run_summary.json` + fichiers `frame_NNNN.pt` + TSDF intégré.
+
+### Dry run validé (2026-05-19) — ce qui a été confirmé
+
+**Validé :**
+- Conversion PNG uint16 → `.pt` correcte (26 frames scan_log toutes lisibles)
+- Boucle capture complète sans crash : `ScanLogCaptureProvider` → `integrate_capture()` → `.pt`
+- Resize automatique 480×640 → 256×456 (résolution MAGICIAN) dans `process_real_frame`
+- Beam search opérationnel sur données réelles (10 étapes, ~90–99 candidats par étape)
+- Goals de navigation dans le bon espace de coordonnées tiago_room
+- Interface `FakeNavigationBridge` / `capture_fn` correcte
+
+**Non validé (nécessite le robot réel) :**
+- Cohérence géographique des goals (MAGICIAN propose-t-il des vues sensées ?)
+- Qualité des poses R/T RTAB-Map dans le référentiel MAGICIAN
+- Comportement sur obstacle / navigation échouée en conditions réelles
+
+### Coverage metric — comment elle est calculée
+
+Sans mesh GT (cas réel), la coverage est une **proxy** :
+```python
+current_cov = n_poses_visitées / total_poses_grille   # ex. 1/70, 2/70, …
+```
+Elle augmente mécaniquement de 1/70 par pose réussie.
+Ce n'est **pas** une mesure de volume 3D reconstruit.
+
+Pour une vraie métrique : extraire le nuage TSDF et mesurer le volume — non implémenté.
 
 ---
 
@@ -444,12 +472,24 @@ python test_magician_planning.py -c configs/test/test_local_config.json
 | `libtorch_cpu.so: cannot enable executable stack` | Politique sécurité kernel Linux | Pas rencontré avec torch 2.4.0+cu121 |
 | `KeyError: 'allocated_bytes.all.current'` dans `memory_summary()` | Bug torch 2.0.0.post4 CPU-only | Réinstaller torch cu121 — **ne pas modifier macarons_utils.py** |
 | `torch.cuda.is_available() = False` | torch 2.0.0.post4 dans cloudspace était un build CPU | Réinstaller torch 2.4.0+cu121 |
-| `CUDA error: invalid device ordinal` | `numGPU: 1` dans config = cuda:1, mais un seul GPU | Mettre `numGPU: 0` dans config |
+| `CUDA error: invalid device ordinal` | `numGPU: 1` dans config = cuda:1, mais un seul GPU | Mettre `numGPU: 0` dans `test_tiago_room_config.json` |
 | pytorch3d `undefined symbol` | pytorch3d compilé contre une autre version de torch | Réinstaller pytorch3d depuis source après chaque changement de torch |
 | `libcudart.so.11.0: No such file` | Wheel pré-compilé pytorch3d fbaipublicfiles compilé contre CUDA 11 malgré URL `cu121` | **Aucun wheel pré-compilé fiable** — build source uniquement |
 | pytorch3d build source crash RAM | Trop de jobs parallèles | `MAX_JOBS=1 TORCH_CUDA_ARCH_LIST="7.5"` |
 | `RuntimeError: CUDA version mismatch (11.8 vs 12.9)` | torch+cu118 avec système CUDA 12.9 = mismatch majeur bloquant | Utiliser torch+cu121 (mismatch mineur = warning seulement) |
 | `FileNotFoundError: ./data/Macarons++/neuschwanstein` | Config par défaut pointe vers `data/Macarons++/` | Utiliser `configs/test/test_local_config.json` |
+
+### Bugs résolus lors du dry run (2026-05-19)
+
+| Bug | Cause | Fichier corrigé |
+|---|---|---|
+| `FileNotFoundError: macarons_default_training_config.json` | Chemin hardcodé vers `configs/test/` au lieu de `configs/macarons/` | `run_dry_run.py` |
+| `AttributeError: 'NoneType'.verts_list()` | `setup_test_scene(mesh=None)` ne gère pas l'absence de mesh GT | `run_dry_run.py` → `setup_tiago_room_scenes()` local |
+| `AttributeError: 'Params' has no 'cell_resolution'` | `cell_resolution` est sur `Scene`, pas `Params` | `run_dry_run.py` → utiliser `test_resolution` |
+| `o3c has no attribute 'float16'` | Open3D 0.19 ne supporte pas float16 dans VoxelBlockGrid | `tsdf_fusion.py` → float32 |
+| CUDA OOM à l'init TSDF | `block_count=50000` alloue ~4 GB, MAGICIAN occupe déjà le GPU | `tsdf_fusion.py` + `run_dry_run.py` → `use_gpu=False` |
+| `RuntimeError: tensor size mismatch 116736 vs 307200` | Caméra réelle 480×640, MAGICIAN attend 256×456 | `magician_planning_tiago.py` → resize bilinear dans `process_real_frame` |
+| `ZeroDivisionError` dans `scene_coverage` | gt_scene vide (pas de mesh GT) → division par 0 | `magician_planning_tiago.py` → `try/except ZeroDivisionError` |
 
 ### Règle critique
 **Ne jamais modifier les fichiers MAGICIAN existants** (`macarons/`, `RaDe-GS/` sauf submodules à recompiler). Tous les patches passent par des fichiers créés dans `tiago_integration/`, `tiago_commandes/`, ou des wrappers racine.
