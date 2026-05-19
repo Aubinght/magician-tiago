@@ -70,6 +70,7 @@ tools/
 └── generate_video.py
 
 tiago_integration/run_dry_run.py      — Dry run complet (FakeNavigationBridge + ScanLog)
+tiago_integration/run_real.py         — *** Boucle MAGICIAN sur robot réel (2026-05-19) ***
 
 data/scenes/tiago_room/
 ├── settings.json                     — Bornes pièce (4×2.5×6 m), grilles, start pos
@@ -90,15 +91,25 @@ configs/test/test_tiago_room_config.json
 | **5** | Branchement TSDF → `fill_surface_scene` | **Implémenté** — `magician_planning_tiago.py` |
 | **FK** | Pose caméra robuste (stabilisation tête + FK explicite) | **Implémenté** (2026-05-14) |
 
-**Priorité actuelle : test robot réel** — le dry run est validé, prochaine étape = brancher le vrai TIAGo.
+**Priorité actuelle : test robot réel** — `run_real.py` prêt (2026-05-19), lancer depuis la machine Linux.
 
 ```bash
+# Dry run (validation sans robot)
 conda activate cloudspace
 python tiago_integration/run_dry_run.py \
   -c configs/test/test_tiago_room_config.json \
   --scan_log output_scan/13_05_20h40/scan_log.json \
   --output_dir output_dry_run/ \
   --n_poses 5
+
+# Robot réel (depuis machine Linux sur le même réseau que TIAGo)
+conda activate cloudspace
+python tiago_integration/run_real.py \
+  --host 10.68.0.1 \
+  --n_poses 5 \
+  --output_dir output_real/
+# interactive=True par défaut : confirme chaque pose avec [ENTRÉE]/[s]/[q]
+# --no_interactive pour mode autonome total
 ```
 
 ---
@@ -133,10 +144,10 @@ with head_capture_context(client, tilt_rad):
     result = capture_and_integrate(...)
 ```
 Interne :
-1. `rosnode kill /pal_head_manager` — tue le nœud ROS (plus fiable que `pal_startup_control/stop` qui laisse le nœud actif)
+1. `_pal_startup_call(client, "stop", "head_manager")` — désactive via rosservice call
 2. `set_head_tilt(tilt_rad)` — commande la tête
 3. `yield` — capture
-4. `[finally]` `set_head_tilt(0.0)` → tête revient à 0°, puis `pal_startup_control/start head_manager`
+4. `[finally]` `set_head_tilt(0.0)` → tête revient à 0°, puis `_pal_startup_call(..., "start", ...)`
 
 Utilisé dans `room_scan_manual.py` (navigate_and_capture + navigate_and_capture_safe) et `RobotCaptureProvider.__call__()`.
 
@@ -161,6 +172,7 @@ ITÉRATION i
   _process_frame()                        ← compute_partial_point_cloud + proxy
   … mise à jour scène MAGICIAN …
   … beam search → next_pose …
+  [si interactive=True] → confirmation utilisateur [ENTRÉE/s/q]
   bridge.execute_goal(next_pose)          ← navigation (ou FakeNavigationBridge)
   if success:
       camera.update_camera(next_idx)
@@ -347,17 +359,35 @@ Tolérable : pas de confusion de cellule MAGICIAN (grille ~60-70 cm >> 14 cm). R
 
 ## 10. Services autonomes TIAGo — état 2026-05-19
 
-### Head manager — ✓ RÉSOLU
+### Head manager — ⚠ PARTIELLEMENT RÉSOLU
 
 **Problème :** `/pal_head_manager` reprenait le contrôle de la tête après `set_head_tilt`, causant des tz aberrants dans les poses capturées.
 
-**Solution implémentée :** `head_capture_context` dans `magician_bridge.py` (voir section 4).
-- `rosnode kill /pal_head_manager` (pas `pal_startup_control/stop` — insuffisant : le nœud continue de publier)
-- Capture
-- `set_head_tilt(0.0)` + `pal_startup_control/start head_manager`
+**Solution implémentée :** `head_capture_context` + `_pal_startup_call` dans `magician_bridge.py`.
+
+**`_pal_startup_call(client, action, name)` — détails implémentation :**
+```bash
+# Implémentation : rosservice call via overlay PAL gallium
+bash -c 'source /opt/pal/gallium/setup.bash && rosservice call /pal_startup_control/{action} "{yaml}"'
+
+# Stop : champ "app" (confirmé fonctionnel 2026-05-19)
+rosservice call /pal_startup_control/stop "{app: head_manager}"
+# → result: "head_manager stopped successfully"
+
+# Start : champs "app" + "args" (args doit être string, pas liste)
+rosservice call /pal_startup_control/start "{app: head_manager, args: ''}"
+```
+
+**À NE PAS FAIRE :**
+- `rosnode kill /pal_head_manager` — PAL ne redémarre pas les nœuds tués → casse `/mm11` → navigation morte jusqu'au restart physique
+- `python3 /tmp/script.py` sans sourcer gallium → `pal_startup_msgs` introuvable
+- `pal_startup_msgs` est dans `/opt/pal/gallium/lib/python3/dist-packages/` (pas `ferrum`)
+- Le champ s'appelle `app` (pas `name`) — vérifié par `rossrv show`
+
+**État pour tilt=0° :** non nécessaire. Le head_manager veut 0°, on commande 0° → pas de conflit. FK gate suffit.
+**État pour tilt≠0° :** le stop fonctionne. Si des tz aberrants réapparaissent → vérifier que le start se passe bien aussi.
 
 **Nœud identifié (session 2026-05-19) :** `/pal_head_manager`
-**Services de contrôle :** `/pal_startup_control/start` et `/pal_startup_control/stop`
 → Voir `tiago_commandes/TIAGO_SERVICES.md` pour la liste complète des services observés.
 
 ### AMCL — recalibration après redémarrage robot

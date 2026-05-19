@@ -322,10 +322,11 @@ if not finished:
     sys.exit(1)
 
 state = ac.get_state()
+status_text = ac.get_goal_status_text()
 if state == actionlib.GoalStatus.SUCCEEDED:
     print('NAVIGATE_RESULT:SUCCESS')
 else:
-    print(f'NAVIGATE_RESULT:FAILED:{{state}}')
+    print(f'NAVIGATE_RESULT:FAILED:{{state}}:{{status_text}}')
     for log in _nav_logs:
         print(f'NAVIGATE_LOG:{{log}}')
     sys.exit(1)
@@ -438,6 +439,42 @@ print('HEAD_RESULT:SUCCESS')
 
 
 # =============================================================================
+# PAL startup control — helper interne
+# =============================================================================
+
+def _pal_startup_call(client, action: str, name: str) -> None:
+    """
+    Appelle /pal_startup_control/{action} via rospy.ServiceProxy dans un script
+    Python 2 exécuté sur le robot (pal_startup_msgs n'est disponible qu'avec
+    le Python 2.7 livré par ROS — ne pas utiliser python3).
+
+    Ne jamais utiliser rosnode kill à la place : PAL ne redémarre pas
+    automatiquement les nœuds tués, ce qui casse des composants comme /mm11.
+    """
+    action_upper = action.upper()
+    # rosservice call via l'overlay PAL (gallium).
+    # stop : champ "app"         → "{app: head_manager}"
+    # start : champs "app"+"args" → "{app: head_manager, args: ''}"
+    if action == "stop":
+        yaml_args = f"{{app: {name}}}"
+    else:
+        yaml_args = f"{{app: {name}, args: ''}}"
+    cmd = (
+        f"bash -c 'source /opt/pal/gallium/setup.bash && "
+        f"rosservice call /pal_startup_control/{action} \"{yaml_args}\"'"
+    )
+    try:
+        out, err = client.execute_command(cmd)
+        combined = ((out or "") + (err or "")).strip()
+        if "error" in combined.lower() or "traceback" in combined.lower():
+            print(f"[head_manager] PAL_STARTUP:{action_upper}:{name}:FAILED:{combined}")
+        else:
+            print(f"[head_manager] PAL_STARTUP:{action_upper}:{name}:ok")
+    except Exception as exc:
+        print(f"[head_manager] pal_startup {action} failed (non-fatal): {exc}")
+
+
+# =============================================================================
 # Head manager — context manager pour la séquence set_head_tilt + capture
 # =============================================================================
 
@@ -457,14 +494,10 @@ def head_capture_context(client, tilt_rad: float, pan_rad: float = 0.0):
         3. yield                  → la capture se déroule
         4. [finally] enable + log → /pal_head_manager relancé, message confirmant la photo
     """
-    # rosnode kill est plus fiable que pal_startup_control/stop :
-    # stop arrête la supervision PAL mais le nœud ROS continue de publier.
-    # kill arrête le nœud ROS lui-même → plus aucune commande tête parasite.
-    try:
-        out, _ = client.execute_command("rosnode kill /pal_head_manager")
-        print(f"[head_manager] killed — {(out or '').strip() or 'ok'}")
-    except Exception as exc:
-        print(f"[head_manager] kill failed (non-fatal): {exc}")
+    # On exécute le rosservice call via un script Python sur le robot,
+    # où pal_startup_msgs est disponible (contrairement au Mac).
+    # NE PAS utiliser rosnode kill : PAL ne redémarre pas les nœuds tués.
+    _pal_startup_call(client, "stop", "head_manager")
 
     set_head_tilt(client, tilt_rad, pan_rad)
 
@@ -473,13 +506,7 @@ def head_capture_context(client, tilt_rad: float, pan_rad: float = 0.0):
         print("[Scanner] Photo prise — retour tête position neutre.")
     finally:
         set_head_tilt(client, 0.0, 0.0)
-        try:
-            out, _ = client.execute_command(
-                "rosservice call /pal_startup_control/start \"{name: 'head_manager'}\""
-            )
-            print(f"[head_manager] restarted — {(out or '').strip() or 'ok'}")
-        except Exception as exc:
-            print(f"[head_manager] restart failed (non-fatal): {exc}")
+        _pal_startup_call(client, "start", "head_manager")
 
 
 # =============================================================================

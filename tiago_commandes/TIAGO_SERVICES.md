@@ -133,6 +133,50 @@ ros> sh ls /opt/pal/
 
 ---
 
+## Arrêt d'urgence pendant une navigation (room_scan_manual bloqué)
+
+`room_scan_manual.py` est bloquant pendant `go`/`gos` — le prompt `Scan>` ne revient
+qu'à la fin de la navigation. Pour stopper le robot pendant ce temps :
+
+### Option recommandée — ros shell dans un second terminal
+
+```bash
+# Terminal 2 (pendant que room_scan_manual tourne en terminal 1)
+python tiago_commandes/tiago_ros_shell.py
+```
+
+**Annuler le goal MoveBase (arrêt propre) :**
+```
+ros> sh rostopic pub -1 /move_base/cancel actionlib_msgs/GoalID '{}'
+```
+
+**Vitesse zéro immédiate (arrêt brutal) :**
+```
+ros> sh rostopic pub -1 /mobile_base_controller/cmd_vel geometry_msgs/Twist '{}'
+```
+
+**Pause navigation PAL (si disponible) :**
+```
+ros> sh rostopic pub -1 /pause_navigation std_msgs/Bool "data: true"
+```
+
+### En dernier recours
+
+`Ctrl+C` dans room_scan_manual — tue le processus Mac. Le script SSH sur le robot
+est orphelin ; MoveBase continue quelques secondes puis abandonne le goal (timeout).
+
+### Vérification santé navigation après incident
+
+```
+ros> sh rosnode list | grep -E 'mm11|move_base|head_manager'
+```
+→ Les trois doivent être présents. Si `/mm11` manque : restart physique du robot.
+
+**À NE PAS FAIRE :** `rosnode kill /mm11` ou `rosnode kill /pal_head_manager` —
+PAL ne redémarre pas les nœuds tués, ce qui casse la navigation jusqu'au restart.
+
+---
+
 ## Services observés sur TIAGo — session 2026-05-19
 
 Résultat de la commande `services` dans `room_scan_manual.py` (filtre `gaze|head|neck|startup|safety`) :
