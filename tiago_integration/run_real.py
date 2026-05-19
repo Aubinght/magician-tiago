@@ -181,6 +181,43 @@ def load_tiago_room_scene(params, device):
 
 
 # =============================================================================
+# Wrapper de logging — sauvegarde scan_log.json après chaque capture
+# =============================================================================
+
+class _LoggingCaptureFn:
+    """
+    Wraps n'importe quel CaptureFn et enregistre chaque CaptureResult dans
+    scan_log.json après chaque appel réussi.  Format compatible avec
+    ScanLogCaptureProvider et room_scan_manual.py.
+    """
+
+    def __init__(self, inner, scan_log_path: str) -> None:
+        self._inner    = inner
+        self._path     = scan_log_path
+        self._entries  = []
+        os.makedirs(os.path.dirname(scan_log_path), exist_ok=True)
+        if os.path.exists(scan_log_path):
+            with open(scan_log_path) as f:
+                self._entries = json.load(f)
+            print(f"[ScanLog] Reprise — {len(self._entries)} frames existantes dans {scan_log_path}")
+
+    def __call__(self, head_tilt_rad=None):
+        result = self._inner(head_tilt_rad=head_tilt_rad)
+        if result is not None:
+            self._entries.append({
+                'translation' : result['translation'],
+                'quaternion'  : result['quaternion'],
+                'rgb_path'    : result['rgb_path'],
+                'depth_path'  : result['depth_path'],
+                'head_joints' : result.get('head_joints', {'head_1': None, 'head_2': None}),
+                'pose_source' : result.get('pose_source', 'fk'),
+            })
+            with open(self._path, 'w') as f:
+                json.dump(self._entries, f, indent=2)
+        return result
+
+
+# =============================================================================
 # Point d'entrée
 # =============================================================================
 
@@ -293,9 +330,12 @@ def main():
             print(f"TSDFFusion initialisé (GPU={tsdf.use_gpu}, voxel={tsdf.voxel_size} m)")
 
         # ── Bridge + capture (robot réel) ─────────────────────────────────────
-        bridge     = MagicianTiagoBridge(client)
-        capture_fn = RobotCaptureProvider(client)
-        intrinsics = CameraIntrinsics()
+        bridge      = MagicianTiagoBridge(client)
+        _raw_capture= RobotCaptureProvider(client)
+        scan_log    = os.path.join(args.output_dir, "scan_log.json")
+        capture_fn  = _LoggingCaptureFn(_raw_capture, scan_log)
+        intrinsics  = CameraIntrinsics()
+        print(f"scan_log.json : {os.path.abspath(scan_log)}")
 
         print(f"\nOutput dir : {os.path.abspath(args.output_dir)}")
         print(f"n_poses    : {params.n_poses_in_trajectory}")
@@ -350,6 +390,8 @@ def main():
             'n_points_cloud'     : full_pc.shape[0],
             'coverage_evolution' : coverage_evolution,
             'config'             : config_path,
+            'scan_log'           : os.path.abspath(scan_log),
+            'n_captures'         : len(capture_fn._entries),
         }
         summary_path = os.path.join(args.output_dir, "real_run_summary.json")
         with open(summary_path, 'w') as f:
