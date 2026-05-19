@@ -109,14 +109,15 @@ CAMERA_HEIGHT_M: float = 1.1929
 CAMERA_OFFSET_X_M: float = 0.1852   # positif = caméra devant la base
 CAMERA_OFFSET_Y_M: float = 0.1013   # positif = caméra à gauche de la base
 
-# Signe de head_2_joint : +1 si une valeur positive incline la tête vers le bas.
-# TODO : envoyer +0.3 rad via set_head_tilt et observer le mouvement de la tête.
-#        Si la tête monte → mettre HEAD_TILT_SIGN = -1.
+# Convention TIAGo (vérifiée 2026-05-19 par FK) :
+#   head_2_joint positif → tête monte (regard vers le haut)
+#   head_2_joint négatif → tête descend (regard vers le bas)
+# MAGICIAN utilise elev_deg > 0 = regard vers le bas, d'où HEAD_TILT_SIGN = -1.
 HEAD_TILT_SIGN: int = -1
 
 # Limites articulaires de la tête TIAGo (rad) — valeurs PAL Robotics standard
-HEAD_TILT_MIN_RAD: float = -0.98   # ≈ -56° (regard vers le haut)
-HEAD_TILT_MAX_RAD: float = 0.79    # ≈ +45° (regard vers le bas)
+HEAD_TILT_MIN_RAD: float = -0.98   # ≈ -56° (regard vers le bas)
+HEAD_TILT_MAX_RAD: float = 0.79    # ≈ +45° (regard vers le haut)
 HEAD_PAN_MIN_RAD:  float = -1.24   # ≈ -71° (gauche)
 HEAD_PAN_MAX_RAD:  float = 1.24    # ≈ +71° (droite)
 

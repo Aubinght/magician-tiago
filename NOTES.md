@@ -321,13 +321,62 @@ Remplace `capture_rgbd_with_pose()` comme méthode par défaut dans `RoomScanner
 - Log `head_joints` + `commanded_tilt_rad` dans `scan_log.json` pour audit
 - `head_tilt_rad=None` → pas d'attente (capture REPL manuelle)
 
+### Convention head tilt — CONFIRMÉE 2026-05-19 par FK
+
+**Règle TIAGo natif (vérifiée expérimentalement) :**
+- `head_2_joint` **positif** → tête **monte** (regard vers le haut, z caméra augmente)
+- `head_2_joint` **négatif** → tête **descend** (regard vers le bas, z caméra diminue)
+- `HEAD_TILT_SIGN = -1` dans `magician_bridge.py` : MAGICIAN `elev_deg > 0` (regard bas) → joint négatif ✓
+- `room_scan_manual` : `head_tilt_deg` passé directement, **positif = vers le haut** (convention TIAGo native)
+- Le neutre réel du robot : head_2 ≈ −0.015 rad (pas exactement 0)
+
+### Erreur FK avec head tilt important — ⚠ NE PAS UTILISER POUR SCAN
+
+Expérimentation 2026-05-19 sur position fixe, yaw=0° :
+- tilt=+40° : position caméra x=0.145 m
+- tilt=0° : position caméra x=0.242 m
+- **Décalage de ~10 cm en X** — bien supérieur aux 2-3 cm attendus géométriquement
+
+Cause probable : l'axe head_2_joint est ~15 cm devant ET ~9 cm sous la caméra dans l'URDF, créant une erreur systématique de position quand le tilt est grand. La **rotation** FK est correcte (up_z=-1.0 stable), seule la **translation** est fausse.
+
+**Conséquence :** les captures avec |tilt| > ~10° créent des artefacts majeurs dans le TSDF (plans dédoublés, surfaces inclinées). **Ne pas utiliser le head tilt pour les scans TSDF** jusqu'à calibration de l'offset axe-caméra.
+
+**Workaround :** `refusion_hires.py --max-tilt-deg 10` exclut automatiquement les frames inclinées.
+
 ---
 
 ## 9. Navigation — précision et problèmes
 
 ### Précision mesurée (2026-05-13)
 `go 1 1 0` → réel `0.859 0.927 -0.002` → erreur ~14 cm X, ~7 cm Y.
-Tolérable : pas de confusion de cellule MAGICIAN (grille ~60-70 cm >> 14 cm). Reconstruction TSDF non affectée (RTAB-Map fournit la pose réelle).
+Tolérable : pas de confusion de cellule MAGICIAN (grille ~60-70 cm >> 14 cm).
+
+### Drift AMCL par navigation — MESURÉ 2026-05-19
+
+**3-7 cm de drift positionnel par appel `go`** (navigation MoveBase). Confirmé en comparant les FK de frames capturées au même point physique à des moments différents :
+- Frame 4 (yaw=-30°, post-reset) : erreur Y ≈ 6.5 cm
+- Frame 7 (yaw=+30°, post-reset, 3 navigations plus tard) : erreur X ≈ 3.6 cm
+
+**Impact sur le merge TSDF :** décalage 3-7 cm entre frames crée des plans dédoublés visibles (~7-10 cm d'écart sur un mur à 2 m). Les frames capturées au même **instant de navigation** (même `go`) se mergent proprement ; les frames de navigations différentes peuvent diverger.
+
+**Règle critique pour room_scan_manual :** pour capturer plusieurs yaw depuis le même point, utiliser `turn` + `capture` au lieu de plusieurs `go` :
+```
+Scan> go 0 0 0        ← une seule navigation MoveBase
+Scan> capture         ← yaw=0°
+Scan> turn -30        ← rotation sur place via cmd_vel (pas de drift AMCL)
+Scan> capture         ← yaw=-30°
+Scan> turn 60         ← vers yaw=+30°
+Scan> capture         ← yaw=+30°
+```
+`turn` utilise `cmd_vel` directement → AMCL ne recalcule pas de goal → drift quasi nul entre captures.
+
+### Impact drift AMCL sur MAGICIAN autonome
+
+**Moins grave que room_scan_manual** car MAGICIAN visite des positions différentes à chaque itération (pas de double-scan du même point). 3-7 cm de drift < 10% d'une cellule grille (60-70 cm) → pas de confusion cellule.
+
+**Risque sur runs longs (>20 poses) :** le drift s'accumule. Après 30 navigations, erreur absolue potentielle >15 cm → le TSDF peut croire avoir couvert des zones non scannées, ou créer des artefacts sur les zones revisitées.
+
+**Fix prioritaire :** brancher le FK sur RTAB-Map loop closure plutôt qu'AMCL seul (voir section 12 — `/rtabmap/info`). RTAB-Map corrige la dérive accumulée via loop closure.
 
 ### goto vs goto_safe — différences structurelles
 
@@ -432,8 +481,12 @@ conda activate cloudspace && python tools/make_mesh_from_scan.py \
 
 **`tools/refusion_hires.py`** — Re-fusion TSDF 2 cm (vs 4 cm par défaut → ×4.7 points)
 ```bash
-conda activate cloudspace && python tools/refusion_hires.py output_scan/13_05_20h40/scan_log.json
+python3 tools/refusion_hires.py output_scan/13_05_20h40/scan_log.json
+# Option ajoutée 2026-05-19 :
+python3 tools/refusion_hires.py output_scan/scan_log.json --max-tilt-deg 10
+# --max-tilt-deg FLOAT : exclut les frames avec |head_tilt| > seuil (degrés) → évite artefacts FK
 ```
+⚠ Attention aux collisions de noms : le script écrase `scan_final_hires_v02cm.ply` à chaque run. Utiliser un dossier de sortie distinct si on veut garder les deux versions (filtré vs complet).
 
 **`tools/correct_and_refuse.py`** — Correction poses par détection du plan sol + re-fusion
 ```bash
@@ -451,6 +504,8 @@ Pipeline : RANSAC sol global → correction Z + pitch/roll par frame (si écart 
 | Module | Piste | Priorité |
 |---|---|---|
 | `/joint_states` | Pose caméra déterministe : `map→base` (AMCL ~2 cm) + `/joint_states` (encodeurs exacts) + URDF → remplace RTAB-Map pour la pose caméra | Haute |
+| RTAB-Map loop closure | Brancher `T_map_base` sur RTAB-Map au lieu d'AMCL → corrige drift cumulatif sur runs longs (>20 poses). **Critique pour MAGICIAN autonome.** | **Haute** |
+| Calibration offset axe-tilt/caméra | Mesurer empiriquement le décalage FK pour head tilt (10 cm observé pour 40°) → corriger dans les constantes ou dans `capture_rgbd_with_pose_fk` | Haute |
 | Laser complet | Comparer `/scan_raw` avec plan connu → valider pose indépendamment de move_base | Moyenne |
 | `/rtabmap/info` | Conditionner capture à nb inliers suffisant (seuil ~30) | Moyenne |
 | `/base_imu/data` | Détecter si robot vraiment stabilisé avant capture (pic accélération résiduel) | Basse |

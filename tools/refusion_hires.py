@@ -11,11 +11,12 @@ Usage:
         output_scan/13_05_20h40/scan_log.json
 
 Options:
-    --voxel FLOAT      Taille de voxel en mètres (défaut: 0.02 = 2 cm)
-    --depth INT        Profondeur Poisson pour le mesh (défaut: 10)
-    --no-mesh          Ne génère pas le mesh, seulement le nuage de points
-    --no-view          Ne lance pas la visualisation Open3D
-    --depth-max FLOAT  Profondeur max capteur en mètres (défaut: 4.0)
+    --voxel FLOAT        Taille de voxel en mètres (défaut: 0.02 = 2 cm)
+    --depth INT          Profondeur Poisson pour le mesh (défaut: 10)
+    --no-mesh            Ne génère pas le mesh, seulement le nuage de points
+    --no-view            Ne lance pas la visualisation Open3D
+    --depth-max FLOAT    Profondeur max capteur en mètres (défaut: 4.0)
+    --max-tilt-deg FLOAT Exclut les frames dont |head_tilt| > seuil (défaut: pas de filtre)
 """
 
 import sys
@@ -55,9 +56,17 @@ def _transfer_colors(pcd: o3d.geometry.PointCloud, mesh: o3d.geometry.TriangleMe
     mesh.vertex_colors = o3d.utility.Vector3dVector(np.array(vcolors))
 
 
-def refusion(log_path: Path, voxel: float, depth_max: float) -> o3d.geometry.PointCloud:
+def refusion(log_path: Path, voxel: float, depth_max: float,
+             max_tilt_deg: float | None = None,
+             border_crop: int = 0) -> o3d.geometry.PointCloud:
     with open(log_path) as f:
         log = json.load(f)
+
+    if max_tilt_deg is not None:
+        import math
+        before = len(log)
+        log = [e for e in log if abs(math.degrees(e.get("commanded_tilt_rad") or 0.0)) <= max_tilt_deg]
+        print(f"  Filtre tilt ≤ {max_tilt_deg}° : {before} → {len(log)} frames conservées")
 
     print(f"  {len(log)} frames dans le log — voxel={voxel*100:.0f} cm")
 
@@ -80,6 +89,11 @@ def refusion(log_path: Path, voxel: float, depth_max: float) -> o3d.geometry.Poi
             print(f"  [!] frame {i+1} — depth introuvable : {depth_path.name}")
             continue
         depth_m = depth_raw.astype(np.float32) / DEPTH_SCALE
+        if border_crop > 0:
+            depth_m[:border_crop, :]  = 0
+            depth_m[-border_crop:, :] = 0
+            depth_m[:, :border_crop]  = 0
+            depth_m[:, -border_crop:] = 0
 
         bgr = cv2.imread(str(rgb_path))
         if bgr is None:
@@ -135,9 +149,11 @@ def main() -> None:
     parser.add_argument("log", help="Chemin vers scan_log.json")
     parser.add_argument("--voxel",     type=float, default=0.02, help="Taille voxel TSDF en m (défaut: 0.02)")
     parser.add_argument("--depth",     type=int,   default=10,   help="Profondeur Poisson (défaut: 10)")
-    parser.add_argument("--depth-max", type=float, default=4.0,  help="Profondeur max capteur en m (défaut: 4.0)")
-    parser.add_argument("--no-mesh",   action="store_true",      help="Ne génère pas le mesh")
-    parser.add_argument("--no-view",   action="store_true",      help="Pas de visu Open3D")
+    parser.add_argument("--depth-max",    type=float, default=4.0,  help="Profondeur max capteur en m (défaut: 4.0)")
+    parser.add_argument("--max-tilt-deg", type=float, default=None, help="Exclut frames avec |head_tilt| > valeur (degrés)")
+    parser.add_argument("--border-crop",   type=int,   default=0,    help="Rogne N pixels sur chaque bord de l'image depth (défaut: 0)")
+    parser.add_argument("--no-mesh",      action="store_true",      help="Ne génère pas le mesh")
+    parser.add_argument("--no-view",      action="store_true",      help="Pas de visu Open3D")
     args = parser.parse_args()
 
     log_path = Path(args.log).resolve()
@@ -145,10 +161,15 @@ def main() -> None:
         sys.exit(f"Fichier introuvable : {log_path}")
 
     out_dir = log_path.parent
-    suffix = f"_v{int(args.voxel*100):02d}cm"
+    suffix = f"_v{int(args.voxel*100):02d}cm_dmax{int(args.depth_max*10):02d}dm"
+    if args.max_tilt_deg is not None:
+        suffix += f"_tilt{int(args.max_tilt_deg)}deg"
+    if args.border_crop > 0:
+        suffix += f"_crop{args.border_crop}px"
 
     print(f"\n=== Re-fusion TSDF {args.voxel*100:.0f} cm ===")
-    pcd = refusion(log_path, voxel=args.voxel, depth_max=args.depth_max)
+    pcd = refusion(log_path, voxel=args.voxel, depth_max=args.depth_max,
+                   max_tilt_deg=args.max_tilt_deg, border_crop=args.border_crop)
 
     pcd_out = out_dir / f"scan_final_hires{suffix}.ply"
     o3d.io.write_point_cloud(str(pcd_out), pcd)
