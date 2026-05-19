@@ -2,31 +2,61 @@
   {
     "capture_idx": 1,
     "command": "go",
-    "timestamp": "2026-05-19T17:56:53.675004",
+    "timestamp": "2026-05-19T19:26:45.897161",
     "translation": [
-      0.1509908292916131,
-      -0.011316607496226753,
-      1.2470103507714738
+      0.2590113813991891,
+      0.010369561553681989,
+      1.247155283693101
     ],
     "quaternion": [
-      -0.4868468210573728,
-      0.525860861777626,
-      -0.5136823457154271,
-      0.4717848816750271
+      -0.4849156719637029,
+      0.5269143650146059,
+      -0.5154765458216757,
+      0.4706399618955014
     ],
     "pose_source": "fk",
     "head_joints": {
-      "head_1": -0.003777257594514971,
-      "head_2": -0.01618930904830007
+      "head_1": -0.002241367852759968,
+      "head_2": -0.014653419306545068
     },
     "commanded_tilt_rad": 0.0,
-    "rgb_path": "captured_data/snapshot_20260519_175651_rgb.jpg",
-    "depth_path": "captured_data/snapshot_20260519_175651_depth.png",
+    "rgb_path": "captured_data/snapshot_20260519_192643_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260519_192643_depth.png",
     "ply_path": "output_scan/scan_0001.ply",
     "n_before": 0,
-    "n_after": 11063,
-    "new_points": 11063,
+    "n_after": 24357,
+    "new_points": 24357,
     "gain_pct": 100.0,
     "overlap_rate": 0.0
+  },
+  {
+    "capture_idx": 2,
+    "command": "go",
+    "timestamp": "2026-05-19T19:27:20.980592",
+    "translation": [
+      -0.19614070179391135,
+      0.022980035722492388,
+      1.247155283693101
+    ],
+    "quaternion": [
+      -0.48468970605381123,
+      0.5271222304363808,
+      -0.5156782913997954,
+      0.4704189014104694
+    ],
+    "pose_source": "fk",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": -0.014653419306545068
+    },
+    "commanded_tilt_rad": 0.0,
+    "rgb_path": "captured_data/snapshot_20260519_192718_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260519_192718_depth.png",
+    "ply_path": "output_scan/scan_0002.ply",
+    "n_before": 24357,
+    "n_after": 38480,
+    "new_points": 14123,
+    "gain_pct": 57.98333128053537,
+    "overlap_rate": 0.42016668719464634
   }
 ]
