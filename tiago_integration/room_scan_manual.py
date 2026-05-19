@@ -1016,10 +1016,10 @@ def main() -> None:
                         help="Largeur de la pièce axe Z_mag/ROS-x (m, défaut: 4)")
     parser.add_argument("--room-y",    type=float, default=3.0,
                         help="Hauteur de la pièce (m, défaut: 3)")
-    parser.add_argument("--voxel",     type=float, default=0.04,
-                        help="Taille de voxel TSDF en mètres (défaut: 0.04 = 4 cm)")
-    parser.add_argument("--depth-max", type=float, default=4.0,
-                        help="Profondeur max valide en mètres (défaut: 4.0)")
+    parser.add_argument("--voxel",     type=float, default=0.02,
+                        help="Taille de voxel TSDF en mètres (défaut: 0.02 = 2 cm)")
+    parser.add_argument("--depth-max", type=float, default=6.0,
+                        help="Profondeur max valide en mètres (défaut: 6.0)")
     parser.add_argument("--save-dir",  default="output_scan",
                         help="Dossier de sortie pour les PLY et logs")
     parser.add_argument("--replay",    default=None,
