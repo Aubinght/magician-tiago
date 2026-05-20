@@ -2,6 +2,44 @@
 
 > Ce fichier est le carnet du projet, partagé entre machines.
 > **Toujours consulter et mettre à jour ce fichier**.
+> Les détails stables sont archivés dans `docs/` — liens dans chaque section concernée.
+
+---
+
+## Table des matières
+
+| # | Section | Nature |
+|---|---|---|
+| **0** | [Tâches prochain run robot](#0-tâches-à-exécuter-au-prochain-run-robot) | 🔴 Actif |
+| **1** | [Vue d'ensemble](#1-vue-densemble-du-projet) | Contexte |
+| **2** | [Structure dossiers](#2-intégration-tiago--vue-densemble) | Référence |
+| **3** | [État maillons + commandes](#3-état-des-maillons-2026-05-19) | 🔴 Actif |
+| **4** | [Maillons 1 & 2 — bridge](#4-maillons-1--2--magician_bridgepy) | Référence technique |
+| **4b** | [Maillon 4 — capture réelle](#4b-maillon-4--capture-réelle-dans-la-boucle-magician-2026-05-16) | Référence technique |
+| **5** | [Constantes calibrées](#5-constantes-calibrées-2026-05-13--sur-tiago-réel) | Référence |
+| **6** | [Caméra](#6-caméra) | Référence |
+| **7** | [CICP abandonné](#7-pipeline-cicp--archivé) | Archive → `docs/` |
+| **8** | [Capture FK](#8-capture-fk--capture_rgbd_with_pose_fk) | Référence technique |
+| **9** | [Navigation](#9-navigation--précision-et-problèmes) | 🔴 Actif |
+| **10** | [Services autonomes TIAGo](#10-services-autonomes-tiago--état-2026-05-19) | Référence |
+| **11** | [Scripts post-traitement 3D](#11-scripts-post-traitement-3d-tools) | Référence |
+| **11b** | [Qualité reconstruction](#11b-qualité-reconstruction--résumé) | Résumé → `docs/` |
+| **12** | [Modules non exploités](#12-modules-tiago-disponibles-non-exploités-pistes-futures) | Pistes futures |
+| **13** | [Config scène réelle](#13-configuration-scène-réelle) | Référence |
+| **14** | [Commandes REPL](#14-commandes-repl-mainpy) | Référence |
+| **15** | [Décisions architecturales](#15-décisions-architecturales-clés) | Référence |
+| **16** | [Setup Linux GPU](#16-setup-linux-gpu--archivé) | Archive → `docs/` |
+
+---
+
+## 0. Tâches à exécuter au prochain run robot
+
+> Habitude : toute question qui ne peut être résolue qu'avec le robot connecté est listée ici.
+> Une fois exécutée, déplacer la tâche dans la section concernée avec le résultat observé.
+
+| # | Tâche | But | Commande / méthode |
+|---|---|---|---|
+| **R01** | Identifier qui publie `map → odom` : AMCL ou RTAB-Map | Savoir si les poses TSDF incluent déjà le loop closure RTAB-Map (auquel cas `RtabmapPoseWrapper` est correct tel quel) ou si on perd la correction de drift | `rosrun tf tf_echo map odom` (regarder le champ `broadcaster`) **OU** `rosnode info /rtabmap \| grep publish` |
 
 ---
 
@@ -41,13 +79,8 @@ tiago_integration/
 ├── depth_conversion.py               — png_depth_to_pt() : PNG uint16 → format .pt MAGICIAN
 ├── room_settings_generator.py        — Génère settings.json scène réelle
 ├── room_scan_manual.py               — Scan manuel REPL → scan_log.json
-├── fusion_cicp.py                    — Prototype CICP (2 frames hardcodées, abandonné)
+├── fusion_cicp.py                    — Prototype CICP (abandonné — voir docs/cicp_pipeline.md)
 └── experiments/                      — Scripts de test abandonnés (CICP, TSDF initial)
-    ├── test_tsdf_fusion_reel_RTABMAP          — test TSDF avec poses RTAB-Map
-    ├── test_tsdf_fusion_reel_RTABMAP_colored_icp.py
-    ├── test_tsdf_fusion.py
-    ├── test_tsdf_fusion_reeles
-    └── results/                      — PLY produits lors des expériences
 
 tiago_commandes/
 ├── main.py                           — REPL principal (SSH + commandes interactives)
@@ -68,7 +101,7 @@ tiago_commandes/
 
 tools/
 ├── make_mesh_from_scan.py            — Mesh Poisson depuis scan_final.ply
-├── refusion_hires.py                 — Re-fusion TSDF 2 cm depuis scan_log.json
+├── refusion_hires.py                 — Re-fusion TSDF haute résolution depuis scan_log.json
 ├── correct_and_refuse.py             — Correction poses par détection sol + re-fusion
 └── generate_video.py
 
@@ -221,44 +254,15 @@ T_pytorch3d  = extrinsic[:3, 3]       # –R_cw @ t_world
 Quand `bridge=None` ou `capture_fn=None`, la boucle est **identique à l'originale** :
 `process_simulation_frame()` → `load_current_frame_perfect_depth()` + `camera.capture_image(mesh)`.
 
-### Dry run
+### Dry run validé (2026-05-19)
 
-```bash
-conda activate cloudspace
-python tiago_integration/run_dry_run.py \
-  -c configs/test/test_tiago_room_config.json \
-  --scan_log output_scan/13_05_20h40/scan_log.json \
-  --output_dir output_dry_run/ \
-  --n_poses 5
-```
+**Validé :** conversion PNG→.pt, boucle capture complète, resize 480×640→256×456, beam search sur données réelles, goals dans le bon espace de coordonnées.
 
-Résultat : `output_dry_run/dry_run_summary.json` + fichiers `frame_NNNN.pt` + TSDF intégré.
+**Non validé (nécessite le robot réel) :** cohérence géographique des goals, qualité poses R/T, comportement sur obstacle.
 
-### Dry run validé (2026-05-19) — ce qui a été confirmé
+### Coverage metric
 
-**Validé :**
-- Conversion PNG uint16 → `.pt` correcte (26 frames scan_log toutes lisibles)
-- Boucle capture complète sans crash : `ScanLogCaptureProvider` → `integrate_capture()` → `.pt`
-- Resize automatique 480×640 → 256×456 (résolution MAGICIAN) dans `process_real_frame`
-- Beam search opérationnel sur données réelles (10 étapes, ~90–99 candidats par étape)
-- Goals de navigation dans le bon espace de coordonnées tiago_room
-- Interface `FakeNavigationBridge` / `capture_fn` correcte
-
-**Non validé (nécessite le robot réel) :**
-- Cohérence géographique des goals (MAGICIAN propose-t-il des vues sensées ?)
-- Qualité des poses R/T RTAB-Map dans le référentiel MAGICIAN
-- Comportement sur obstacle / navigation échouée en conditions réelles
-
-### Coverage metric — comment elle est calculée
-
-Sans mesh GT (cas réel), la coverage est une **proxy** :
-```python
-current_cov = n_poses_visitées / total_poses_grille   # ex. 1/70, 2/70, …
-```
-Elle augmente mécaniquement de 1/70 par pose réussie.
-Ce n'est **pas** une mesure de volume 3D reconstruit.
-
-Pour une vraie métrique : extraire le nuage TSDF et mesurer le volume — non implémenté.
+Sans mesh GT : `current_cov = n_poses_visitées / total_poses_grille` — proxy mécanique, pas une mesure de volume 3D.
 
 ---
 
@@ -294,28 +298,11 @@ Calibration via `calibration_wizard.py`. Relancer si : config matérielle modifi
 
 ---
 
-## 7. Pipeline de fusion — fusion_cicp.py (prototype abandonné)
+## 7. Pipeline CICP — archivé
 
-```
-Poses RTAB-Map (translation + quaternion)
-    → RtabmapPoseWrapper → extrinsic_0, extrinsic_1
-    → T_01_init = E0 @ inv(E1)          ← init Colored ICP
-    → Colored ICP (Open3D) → T_refined, fitness
-    → extrinsic_1_refined = inv(T_refined) @ E0
-    → TSDFFusion.integrate() × N frames
-    → extract_point_cloud() → points monde (N, 3)
-    → colorize() multi-frame → 100% couverture
-    → merged_cicp.ply
-```
+Prototype `fusion_cicp.py` abandonné. ICP diverge sur déplacements < 15 cm (fitness 0.18–0.34).
 
-**Colored ICP — paramètres :**
-- Downsample : voxel_size × 2 = 2 cm
-- Max correspondence : voxel_size × 10 = 10 cm
-- Normales : rayon 6 cm, max 30 voisins, max 100 itérations
-
-**Colorisation multi-frame :** stratégie "premier vu = couleur conservée". Transformation monde → repère caméra avant projection (bug connu : ne pas projeter les points monde directement avec les intrinsèques).
-
-**Statut Colored ICP :** sur paires ~5 cm déplacement, RTAB-Map est fiable et l'ICP diverge (fitness 0.18–0.34, correction ~15 cm pour ~5 cm déplacement). Utile sur déplacements > 15 cm avec bon chevauchement (fitness > 0.5). Relancer `calibration_wizard.py` en mesurant la distance réelle (étape 3) pour statuer définitivement.
+→ Détails complets : [docs/cicp_pipeline.md](docs/cicp_pipeline.md)
 
 ---
 
@@ -333,25 +320,19 @@ Remplace `capture_rgbd_with_pose()` comme méthode par défaut dans `RoomScanner
 
 ### Convention head tilt — CONFIRMÉE 2026-05-19 par FK
 
-**Règle TIAGo natif (vérifiée expérimentalement) :**
-- `head_2_joint` **positif** → tête **monte** (regard vers le haut, z caméra augmente)
-- `head_2_joint` **négatif** → tête **descend** (regard vers le bas, z caméra diminue)
+- `head_2_joint` **positif** → tête **monte** ; **négatif** → tête **descend**
 - `HEAD_TILT_SIGN = -1` dans `magician_bridge.py` : MAGICIAN `elev_deg > 0` (regard bas) → joint négatif ✓
-- `room_scan_manual` : `head_tilt_deg` passé directement, **positif = vers le haut** (convention TIAGo native)
+- `room_scan_manual` : `head_tilt_deg` positif = vers le haut (convention TIAGo native)
 - Le neutre réel du robot : head_2 ≈ −0.015 rad (pas exactement 0)
 
 ### Erreur FK avec head tilt important — ⚠ NE PAS UTILISER POUR SCAN
 
 Expérimentation 2026-05-19 sur position fixe, yaw=0° :
-- tilt=+40° : position caméra x=0.145 m
-- tilt=0° : position caméra x=0.242 m
-- **Décalage de ~10 cm en X** — bien supérieur aux 2-3 cm attendus géométriquement
+- tilt=+40° : position caméra x=0.145 m ; tilt=0° : x=0.242 m → **décalage ~10 cm en X**
 
-Cause probable : l'axe head_2_joint est ~15 cm devant ET ~9 cm sous la caméra dans l'URDF, créant une erreur systématique de position quand le tilt est grand. La **rotation** FK est correcte (up_z=-1.0 stable), seule la **translation** est fausse.
+Cause : l'axe head_2_joint est ~15 cm devant ET ~9 cm sous la caméra dans l'URDF. La **rotation** FK est correcte, seule la **translation** est fausse.
 
-**Conséquence :** les captures avec |tilt| > ~10° créent des artefacts majeurs dans le TSDF (plans dédoublés, surfaces inclinées). **Ne pas utiliser le head tilt pour les scans TSDF** jusqu'à calibration de l'offset axe-caméra.
-
-**Workaround :** `refusion_hires.py --max-tilt-deg 10` exclut automatiquement les frames inclinées.
+**Conséquence :** captures avec |tilt| > ~10° → artefacts majeurs TSDF. **Workaround :** `refusion_hires.py --max-tilt-deg 10`.
 
 ---
 
@@ -363,62 +344,34 @@ Tolérable : pas de confusion de cellule MAGICIAN (grille ~60-70 cm >> 14 cm).
 
 ### Drift AMCL par navigation — MESURÉ 2026-05-19
 
-**3-7 cm de drift positionnel par appel `go`** (navigation MoveBase). Confirmé en comparant les FK de frames capturées au même point physique à des moments différents :
-- Frame 4 (yaw=-30°, post-reset) : erreur Y ≈ 6.5 cm
-- Frame 7 (yaw=+30°, post-reset, 3 navigations plus tard) : erreur X ≈ 3.6 cm
+**3-7 cm de drift positionnel par appel `go`** (navigation MoveBase). Impact : plans dédoublés visibles (~7-10 cm d'écart sur un mur à 2 m).
 
-**Impact sur le merge TSDF :** décalage 3-7 cm entre frames crée des plans dédoublés visibles (~7-10 cm d'écart sur un mur à 2 m). Les frames capturées au même **instant de navigation** (même `go`) se mergent proprement ; les frames de navigations différentes peuvent diverger.
-
-**Règle critique pour room_scan_manual :** pour capturer plusieurs yaw depuis le même point, utiliser `turn` + `capture` au lieu de plusieurs `go` :
+**Règle critique pour room_scan_manual :** utiliser `turn` + `capture` au lieu de plusieurs `go` pour multi-angles au même point :
 ```
-Scan> go 0 0 0        ← une seule navigation MoveBase
-Scan> capture         ← yaw=0°
-Scan> turn -30        ← rotation sur place via cmd_vel (pas de drift AMCL)
-Scan> capture         ← yaw=-30°
-Scan> turn 60         ← vers yaw=+30°
-Scan> capture         ← yaw=+30°
+Scan> go 0 0 0    ← une seule navigation
+Scan> capture     ← yaw=0°
+Scan> turn -30    ← cmd_vel, pas de drift AMCL
+Scan> capture     ← yaw=-30°
 ```
-`turn` utilise `cmd_vel` directement → AMCL ne recalcule pas de goal → drift quasi nul entre captures.
 
-### Impact drift AMCL sur MAGICIAN autonome
-
-**Moins grave que room_scan_manual** car MAGICIAN visite des positions différentes à chaque itération (pas de double-scan du même point). 3-7 cm de drift < 10% d'une cellule grille (60-70 cm) → pas de confusion cellule.
-
-**Risque sur runs longs (>20 poses) :** le drift s'accumule. Après 30 navigations, erreur absolue potentielle >15 cm → le TSDF peut croire avoir couvert des zones non scannées, ou créer des artefacts sur les zones revisitées.
-
-**Fix prioritaire :** brancher le FK sur RTAB-Map loop closure plutôt qu'AMCL seul (voir section 12 — `/rtabmap/info`). RTAB-Map corrige la dérive accumulée via loop closure.
+**Risque sur runs longs (>20 poses) :** drift cumulatif potentiel >15 cm. Fix prioritaire : vérifier si RTAB-Map loop closure corrige déjà le drift (→ tâche R01 section 0).
 
 ### goto vs goto_safe — différences structurelles
 
-`goto` (`aller_a.py`) : `send_goal → wait_for_result`. Simple.
+`goto` : `send_goal → wait_for_result`. Simple.
 
 `goto_safe` : trois différences critiques :
 1. `set_pal_safety(False)` avant le goal
-2. `safe_dist` (défaut 0.15 m dans room_scan_manual) — si obstacle < safe_dist PENDANT la nav, goal annulé + recul → robot s'arrête n'importe où
+2. `safe_dist` (défaut 0.15 m) — obstacle pendant nav → goal annulé + recul
 3. PREFLIGHT `make_plan tolerance=0.1` — exit silencieux si pas de plan global
 
-**Fixes appliqués (2026-05-16) :**
-- `head_cb` (caméra profondeur) **désactivé** dans `goto_safe.py` — hypothèse faux positif quand tête inclinée, lasers front/rear suffisants. Réactiver si collision non détectée par les lasers.
-- `STOPPED_BY_OBSTACLE` dans `room_scan_manual` → **pas de capture**, `return False`. Le robot reste à sa position intermédiaire (RTAB-Map maintient la localisation), la pose n'est pas marquée visitée, MAGICIAN choisit une autre vue.
-
-**Si `goto_safe` échoue :** chercher `NAVIGATE_RESULT:STOPPED_BY_OBSTACLE:trigger=front/rear` dans les logs SSH.
+**Fixes appliqués (2026-05-16) :** `head_cb` désactivé dans `goto_safe.py`. `STOPPED_BY_OBSTACLE` → pas de capture, `return False`.
 
 ### Poses inaccessibles — solutions
 
-**Solution 1 (implémentée, 2026-05-19)** dans `magician_planning_tiago.py` :
-- `execute_goal()` conditionné, `update_camera` seulement si succès.
-- Sur échec : `_skipped_poses.add(_pose_key(next_idx))` → pose exclue du beam search pour ce run.
-- Sur échec : `_failed_base_keys.add(_base_key(pose_arr))` → **toutes les poses avec même (X_mag, Y_mag, azim_deg)** exclues aussi (même position robot, head tilt différent → aussi inaccessibles).
-- Sur échec : `continue` → `pose_i` n'est **pas** incrémenté. `--n_poses N` = N captures réussies, pas N tentatives.
-- `_base_key(pose_arr)` = `(round(X,2), round(Y,2), round(azim,2))` — les 3 coordonnées qui déterminent la position de la base.
+**Implémentée (2026-05-19) :** sur échec nav → `_skipped_poses` + `_failed_base_keys` (même position robot = toutes orientations exclues). `pose_i` non incrémenté → `--n_poses N` = N captures réussies.
 
-**Solution 2 (future) — blacklist via camera.pose_is_occupied :**
-- Sur échec : `camera.pose_is_occupied[key] = True`
-- Réactiver `check_if_pose_is_valid` dans `macarons/utility/macarons_utils.py:3967`
-- Réactiver `check_if_pose_is_occupied` dans beam search `macarons_utils.py:3643`
-- Seuil recommandé : blacklist après 2 échecs
-
-**Solution 3 (future) :** capturer depuis la position réelle même si goal manqué → `update_camera(nearest_idx(rtabmap_pose))`.
+**Futures :** blacklist via `camera.pose_is_occupied`, ou capturer depuis position réelle si goal manqué.
 
 ---
 
@@ -426,86 +379,82 @@ Scan> capture         ← yaw=+30°
 
 ### Head manager — ⚠ PARTIELLEMENT RÉSOLU
 
-**Problème :** `/pal_head_manager` reprenait le contrôle de la tête après `set_head_tilt`, causant des tz aberrants dans les poses capturées.
-
 **Solution implémentée :** `head_capture_context` + `_pal_startup_call` dans `magician_bridge.py`.
 
-**`_pal_startup_call(client, action, name)` — détails implémentation :**
 ```bash
-# Implémentation : rosservice call via overlay PAL gallium
-bash -c 'source /opt/pal/gallium/setup.bash && rosservice call /pal_startup_control/{action} "{yaml}"'
-
-# Stop : champ "app" (confirmé fonctionnel 2026-05-19)
+# Stop (confirmé fonctionnel)
 rosservice call /pal_startup_control/stop "{app: head_manager}"
-# → result: "head_manager stopped successfully"
-
-# Start : champs "app" + "args" (args doit être string, pas liste)
+# Start
 rosservice call /pal_startup_control/start "{app: head_manager, args: ''}"
 ```
 
 **À NE PAS FAIRE :**
-- `rosnode kill /pal_head_manager` — PAL ne redémarre pas les nœuds tués → casse `/mm11` → navigation morte jusqu'au restart physique
-- `python3 /tmp/script.py` sans sourcer gallium → `pal_startup_msgs` introuvable
-- `pal_startup_msgs` est dans `/opt/pal/gallium/lib/python3/dist-packages/` (pas `ferrum`)
-- Le champ s'appelle `app` (pas `name`) — vérifié par `rossrv show`
-
-**État pour tilt=0° :** non nécessaire. Le head_manager veut 0°, on commande 0° → pas de conflit. FK gate suffit.
-**État pour tilt≠0° :** le stop fonctionne. Si des tz aberrants réapparaissent → vérifier que le start se passe bien aussi.
-
-**Nœud identifié (session 2026-05-19) :** `/pal_head_manager`
-→ Voir `tiago_commandes/TIAGO_SERVICES.md` pour la liste complète des services observés.
+- `rosnode kill /pal_head_manager` — casse `/mm11` → navigation morte jusqu'au restart physique
+- `python3 /tmp/script.py` sans sourcer `/opt/pal/gallium/setup.bash`
+- Le champ s'appelle `app` (pas `name`)
 
 ### AMCL — recalibration après redémarrage robot
-Après chaque redémarrage du robot, AMCL initialise à une pose incorrecte (ex: -38° observé).
-**Fix systématique avant le premier `go` :**
-```
-Scan> pose 0 0 0
-```
-Publie sur `/initialpose` avec covariance faible → AMCL se recale immédiatement.
+
+Après chaque redémarrage, AMCL initialise à une pose incorrecte.
+**Fix systématique avant le premier `go` :** `Scan> pose 0 0 0`
 
 ### Autres services autonomes potentiellement actifs
-- **Face tracking** : nœud MediaPipeRos → commandes tête autonomes (non investigué)
+- **Face tracking** : nœud MediaPipeRos (non investigué)
 - **Person following** : navigation autonome si activé (non investigué)
-- **`pal_base_safety`** : déjà géré dans `goto_safe.py` via `set_pal_safety(False/True)`
+- **`pal_base_safety`** : géré dans `goto_safe.py`
+
+→ Voir `tiago_commandes/TIAGO_SERVICES.md` pour la liste complète.
 
 ---
 
 ## 11. Scripts post-traitement 3D (tools/)
 
-Créés pour travailler sans le robot sur des scans existants.
-
-**Génération automatique à la fin de `run_real.py` (2026-05-19) :**
-`run_real.py` appelle `_auto_generate_3d()` automatiquement après la boucle MAGICIAN :
+**Génération automatique à la fin de `run_real.py` :**
 → re-fusion TSDF 2 cm → `output_dir/scan_final_hires_v02cm.ply`
 → mesh Poisson depth=7, quantile=0.15 → `output_dir/scan_final_hires_v02cm_mesh.ply`
 
+**`real_run_summary.json` — sauvegarde incrémentale :** écrasé après chaque `pose_i += 1`. `"partial": true` en cours, `"partial": false` à la fin.
+
 **`tools/make_mesh_from_scan.py`** — Mesh Poisson depuis un PLY existant
 ```bash
-# Sur Linux (cloudspace)
-conda activate cloudspace && python tools/make_mesh_from_scan.py \
-  output_scan/13_05_20h40/scan_final.ply \
-  --depth 7 --density-quantile 0.15
-# Params : --depth (7-11, défaut 9) | --density-quantile (0.05-0.25, défaut 0.05)
-# Valeurs recommandées anti-bulles : depth=7, density-quantile=0.15
+python3 tools/make_mesh_from_scan.py \
+  output_scan/scan_final.ply \
+  --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view \
+  --output output_scan/scan_final_mesh.ply
 ```
 
-**`tools/refusion_hires.py`** — Re-fusion TSDF 2 cm (vs 4 cm par défaut → ×4.7 points)
+**`tools/refusion_hires.py`** — Re-fusion TSDF haute résolution
 ```bash
-python3 tools/refusion_hires.py output_scan/13_05_20h40/scan_log.json
-# Option ajoutée 2026-05-19 :
-python3 tools/refusion_hires.py output_scan/scan_log.json --max-tilt-deg 10
-# --max-tilt-deg FLOAT : exclut les frames avec |head_tilt| > seuil (degrés) → évite artefacts FK
+python3 tools/refusion_hires.py scan_log.json \
+  --voxel 0.01 --depth-max 3.0 --mask-rows 62 128 --no-mesh --no-view
+# Options : --voxel | --depth-max | --mask-rows R1 R2 | --max-tilt-deg | --max-frames N | --no-mesh | --no-view
 ```
-⚠ Attention aux collisions de noms : le script écrase `scan_final_hires_v02cm.ply` à chaque run. Utiliser un dossier de sortie distinct si on veut garder les deux versions (filtré vs complet).
 
-**`tools/correct_and_refuse.py`** — Correction poses par détection du plan sol + re-fusion
+**`tools/correct_and_refuse.py`** — Correction poses par détection sol + re-fusion
 ```bash
-conda activate cloudspace && python tools/correct_and_refuse.py output_scan/13_05_20h40/scan_log.json --no-view
+conda activate cloudspace && python tools/correct_and_refuse.py output_scan/scan_log.json --no-view
 ```
-Pipeline : RANSAC sol global → correction Z + pitch/roll par frame (si écart > 5 mm, sol dans ±12 cm de ref_z) → TSDF 2 cm.
 
-**Environnement Python (Linux) :** `conda activate cloudspace` — open3d disponible dans cet env.
-**Environnement Python (Mac) :** `python3`.
+**Environnement :** Linux = `conda activate cloudspace` / Mac = `python3`.
+
+---
+
+## 11b. Qualité reconstruction — résumé
+
+**Commande optimale (validée 2026-05-21) :**
+```bash
+# Nuage
+python3 tools/refusion_hires.py scan_log.json \
+  --voxel 0.01 --depth-max 3.0 --mask-rows 62 128 --no-mesh --no-view
+# Mesh
+python3 tools/make_mesh_from_scan.py \
+  scan_final_hires_v01cm_dmax30dm_norows62-128.ply \
+  --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view --output mesh.ply
+```
+
+Artefact barre IR → masqué par `--mask-rows 62 128`. Filtre bilatéral → inutile.
+
+→ Analyses détaillées + best practices complètes : [docs/reconstruction_quality.md](docs/reconstruction_quality.md)
 
 ---
 
@@ -513,12 +462,12 @@ Pipeline : RANSAC sol global → correction Z + pitch/roll par frame (si écart 
 
 | Module | Piste | Priorité |
 |---|---|---|
-| `/joint_states` | Pose caméra déterministe : `map→base` (AMCL ~2 cm) + `/joint_states` (encodeurs exacts) + URDF → remplace RTAB-Map pour la pose caméra | Haute |
-| RTAB-Map loop closure | Brancher `T_map_base` sur RTAB-Map au lieu d'AMCL → corrige drift cumulatif sur runs longs (>20 poses). **Critique pour MAGICIAN autonome.** | **Haute** |
-| Calibration offset axe-tilt/caméra | Mesurer empiriquement le décalage FK pour head tilt (10 cm observé pour 40°) → corriger dans les constantes ou dans `capture_rgbd_with_pose_fk` | Haute |
-| Laser complet | Comparer `/scan_raw` avec plan connu → valider pose indépendamment de move_base | Moyenne |
+| `/joint_states` | Pose caméra déterministe : `map→base` (AMCL ~2 cm) + `/joint_states` (encodeurs exacts) + URDF | Haute |
+| RTAB-Map loop closure | Brancher `T_map_base` sur RTAB-Map au lieu d'AMCL → corrige drift cumulatif sur runs longs. **Critique.** | **Haute** |
+| Calibration offset axe-tilt/caméra | Mesurer empiriquement le décalage FK pour head tilt (10 cm observé pour 40°) | Haute |
+| Laser complet | Comparer `/scan_raw` avec plan connu → valider pose | Moyenne |
 | `/rtabmap/info` | Conditionner capture à nb inliers suffisant (seuil ~30) | Moyenne |
-| `/base_imu/data` | Détecter si robot vraiment stabilisé avant capture (pic accélération résiduel) | Basse |
+| `/base_imu/data` | Détecter si robot stabilisé avant capture | Basse |
 
 ---
 
@@ -545,91 +494,19 @@ Pipeline : RANSAC sol global → correction Z + pitch/roll par frame (si écart 
 
 ---
 
-## 16. Setup machine Linux GPU (tiago-Alienware-m15) — 2026-05-16
-
-### Configuration matérielle
-| Composant | Valeur |
-|---|---|
-| GPU | NVIDIA GeForce RTX 2070 (8 GB VRAM, compute 7.5 — Turing) |
-| CUDA driver | 595.58.03 (CUDA 13.2) |
-| OS | Ubuntu Linux, kernel 7.0.0-14-generic |
-| Conda env principal | `cloudspace` (Python 3.9) |
-
-### Stack Python validée pour `test_magician_planning.py`
-```
-torch==2.4.0+cu121          ← CUDA 12.1 vs driver 12.9 = warning mineur seulement
-torchvision==0.19.0+cu121
-pytorch3d                   ← build depuis source OBLIGATOIRE (voir ci-dessous)
-diff_gaussian_rasterization ← build depuis RaDe-GS/submodules/
-lmdb
-```
-
-### Commandes d'installation (ordre impératif)
-```bash
-conda activate cloudspace
-
-# 1. Torch
-pip install torch==2.4.0+cu121 torchvision==0.19.0+cu121 --index-url https://download.pytorch.org/whl/cu121
-
-# 2. pytorch3d — source OBLIGATOIRE, pas de wheel pré-compilé compatible
-#    MAX_JOBS=1 et TORCH_CUDA_ARCH_LIST="7.5" sont INDISPENSABLES pour ne pas crasher la RAM
-TORCH_CUDA_ARCH_LIST="7.5" MAX_JOBS=1 pip install "git+https://github.com/facebookresearch/pytorch3d.git@stable" --no-cache-dir
-
-# 3. diff_gaussian_rasterization
-pip install RaDe-GS/submodules/diff-gaussian-rasterization/ --no-build-isolation
-
-# 4. Autres dépendances
-pip install lmdb
-```
-
-### Lancer le test
-```bash
-conda activate cloudspace
-python test_magician_planning.py -c configs/test/test_local_config.json
-```
-
-`configs/test/test_local_config.json` est un fichier créé pour ce setup :
-- `dataset_path: "./data"` (les scènes sont dans `data/` et non `data/Macarons++/`)
-- `numGPU: 0` (index du GPU, pas "pas de GPU")
-- `test_scenes: ["neuschwanstein"]` pour tester sur une seule scène
-
-### Obstacles rencontrés et solutions
-
-| Obstacle | Cause | Solution |
-|---|---|---|
-| `ModuleNotFoundError: torch` | Mauvais env conda (`base` au lieu de `cloudspace`) | `conda activate cloudspace` |
-| `libtorch_cpu.so: cannot enable executable stack` | Politique sécurité kernel Linux | Pas rencontré avec torch 2.4.0+cu121 |
-| `KeyError: 'allocated_bytes.all.current'` dans `memory_summary()` | Bug torch 2.0.0.post4 CPU-only | Réinstaller torch cu121 — **ne pas modifier macarons_utils.py** |
-| `torch.cuda.is_available() = False` | torch 2.0.0.post4 dans cloudspace était un build CPU | Réinstaller torch 2.4.0+cu121 |
-| `CUDA error: invalid device ordinal` | `numGPU: 1` dans config = cuda:1, mais un seul GPU | Mettre `numGPU: 0` dans `test_tiago_room_config.json` |
-| pytorch3d `undefined symbol` | pytorch3d compilé contre une autre version de torch | Réinstaller pytorch3d depuis source après chaque changement de torch |
-| `libcudart.so.11.0: No such file` | Wheel pré-compilé pytorch3d fbaipublicfiles compilé contre CUDA 11 malgré URL `cu121` | **Aucun wheel pré-compilé fiable** — build source uniquement |
-| pytorch3d build source crash RAM | Trop de jobs parallèles | `MAX_JOBS=1 TORCH_CUDA_ARCH_LIST="7.5"` |
-| `RuntimeError: CUDA version mismatch (11.8 vs 12.9)` | torch+cu118 avec système CUDA 12.9 = mismatch majeur bloquant | Utiliser torch+cu121 (mismatch mineur = warning seulement) |
-| `FileNotFoundError: ./data/Macarons++/neuschwanstein` | Config par défaut pointe vers `data/Macarons++/` | Utiliser `configs/test/test_local_config.json` |
-
-### Bugs résolus lors du dry run (2026-05-19)
-
-| Bug | Cause | Fichier corrigé |
-|---|---|---|
-| `FileNotFoundError: macarons_default_training_config.json` | Chemin hardcodé vers `configs/test/` au lieu de `configs/macarons/` | `run_dry_run.py` |
-| `AttributeError: 'NoneType'.verts_list()` | `setup_test_scene(mesh=None)` ne gère pas l'absence de mesh GT | `run_dry_run.py` → `setup_tiago_room_scenes()` local |
-| `AttributeError: 'Params' has no 'cell_resolution'` | `cell_resolution` est sur `Scene`, pas `Params` | `run_dry_run.py` → utiliser `test_resolution` |
-| `o3c has no attribute 'float16'` | Open3D 0.19 ne supporte pas float16 dans VoxelBlockGrid | `tsdf_fusion.py` → float32 |
-| CUDA OOM à l'init TSDF | `block_count=50000` alloue ~4 GB, MAGICIAN occupe déjà le GPU | `tsdf_fusion.py` + `run_dry_run.py` → `use_gpu=False` |
-| `RuntimeError: tensor size mismatch 116736 vs 307200` | Caméra réelle 480×640, MAGICIAN attend 256×456 | `magician_planning_tiago.py` → resize bilinear dans `process_real_frame` |
-| `ZeroDivisionError` dans `scene_coverage` | gt_scene vide (pas de mesh GT) → division par 0 | `magician_planning_tiago.py` → `try/except ZeroDivisionError` |
-
-### Règle critique
-**Ne jamais modifier les fichiers MAGICIAN existants** (`macarons/`, `RaDe-GS/` sauf submodules à recompiler). Tous les patches passent par des fichiers créés dans `tiago_integration/`, `tiago_commandes/`, ou des wrappers racine.
-
----
-
 ## 15. Décisions architecturales clés
 
 - **Code MAGICIAN original non modifié** — extensions dans `tiago_integration/` uniquement
 - **RTAB-Map comme source de pose** — loop closure déjà intégré, pas d'odométrie brute
-- **TSDF borné** — remplace le `vstack` + reset aléatoire de `fill_surface_scene` (croissance linéaire ~580k pts/100 poses). TSDF = intégration incrémentale propre, bornée, alignée sur les bornes fixes de la `Scene` MAGICIAN
+- **TSDF borné** — remplace le `vstack` + reset aléatoire de `fill_surface_scene` (croissance linéaire ~580k pts/100 poses)
 - **`voxel_deduplicate` insuffisant seul** — ne résout pas le reset ni la croissance mémoire
 - **KISS-ICP écarté** — LiDAR only, incompatible RGB-D
 - **Proxy coverage metric** — quand pas de mesh GT : fraction poses visitées / total
+
+---
+
+## 16. Setup Linux GPU — archivé
+
+Configuration one-shot de la machine tiago-Alienware-m15 (RTX 2070, CUDA 12.1, cloudspace Python 3.9).
+
+→ Détails complets + obstacles rencontrés : [docs/linux_gpu_setup.md](docs/linux_gpu_setup.md)
