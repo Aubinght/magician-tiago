@@ -325,14 +325,22 @@ Remplace `capture_rgbd_with_pose()` comme méthode par défaut dans `RoomScanner
 - `room_scan_manual` : `head_tilt_deg` positif = vers le haut (convention TIAGo native)
 - Le neutre réel du robot : head_2 ≈ −0.015 rad (pas exactement 0)
 
-### Erreur FK avec head tilt important — ⚠ NE PAS UTILISER POUR SCAN
+### Translation FK avec head tilt — RÉÉVALUÉ 2026-05-21
 
 Expérimentation 2026-05-19 sur position fixe, yaw=0° :
-- tilt=+40° : position caméra x=0.145 m ; tilt=0° : x=0.242 m → **décalage ~10 cm en X**
+- tilt=+40° : position caméra x=0.145 m ; tilt=0° : x=0.242 m → décalage ~10 cm en X
 
-Cause : l'axe head_2_joint est ~15 cm devant ET ~9 cm sous la caméra dans l'URDF. La **rotation** FK est correcte, seule la **translation** est fausse.
+**Analyse géométrique (2026-05-21) :** à partir des 86 frames du scan 20/05_18h33, en comparant les paires de frames à même position base avec tilt différent :
+- ΔZ(tilt=+30°) = +3.7 cm, ΔZ(tilt=−30°) = −5.7 cm (mesures cohérentes sur ~10 paires)
+- Résolution du système → axe head_2_joint à **9.4 cm devant** et **7.5 cm sous** la caméra
+- Prédiction géométrique pour tilt=+30° : Δforward=5.0 cm, Δup=3.7 cm → **correspond aux observations**
+- Prédiction pour tilt=+40° : Δforward≈7 cm (pas 2-3 cm comme estimé initialement)
 
-**Conséquence :** captures avec |tilt| > ~10° → artefacts majeurs TSDF. **Workaround :** `refusion_hires.py --max-tilt-deg 10`.
+**Conclusion :** le FK semble **géométriquement correct** — la caméra se déplace physiquement quand la tête tourne autour d'un axe décalé de 9-10 cm. La "translation excessive" initialement supposée était une mauvaise estimation des valeurs attendues. Le TSDF reçoit la vraie pose 6DOF à chaque frame et devrait correctement merger les frames avec et sans tilt.
+
+L'expérience des 10 cm (2026-05-19) incluait peut-être un drift AMCL entre les deux captures (navigations distinctes). À re-vérifier sur position fixe + captures tilt=0°/30°/−30° sans navigation intermédiaire.
+
+**Workaround conservé par précaution :** `refusion_hires.py --max-tilt-deg 10` (comparaison sans tilt = même qualité, couverture moindre — voir section 11b).
 
 ---
 
@@ -471,7 +479,7 @@ Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 |---|---|---|
 | `/joint_states` | Pose caméra déterministe : `map→base` (AMCL ~2 cm) + `/joint_states` (encodeurs exacts) + URDF | Haute |
 | RTAB-Map loop closure | Brancher `T_map_base` sur RTAB-Map au lieu d'AMCL → corrige drift cumulatif sur runs longs. **Critique.** | **Haute** |
-| Calibration offset axe-tilt/caméra | Mesurer empiriquement le décalage FK pour head tilt (10 cm observé pour 40°) | Haute |
+| Calibration offset axe-tilt/caméra | Vérifier FK tilt sur position fixe sans navigation (voir section 8 — réévalué 2026-05-21) | Moyenne |
 | Laser complet | Comparer `/scan_raw` avec plan connu → valider pose | Moyenne |
 | `/rtabmap/info` | Conditionner capture à nb inliers suffisant (seuil ~30) | Moyenne |
 | `/base_imu/data` | Détecter si robot stabilisé avant capture | Basse |
