@@ -1,0 +1,23 @@
+[
+  {
+    "translation": [
+      0.2181836119952723,
+      0.05955422397618061,
+      1.3924087400122278
+    ],
+    "quaternion": [
+      -0.5008590262184279,
+      0.5125326418665501,
+      -0.5007649813880536,
+      0.4854739542882247
+    ],
+    "rgb_path": "captured_data/snapshot_20260520_183416_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260520_183416_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": -0.01618930904830007
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": null
+  }
+]
