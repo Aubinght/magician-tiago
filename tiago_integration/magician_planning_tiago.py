@@ -78,6 +78,7 @@ USAGE
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from typing import TYPE_CHECKING, Optional
@@ -294,6 +295,15 @@ def compute_magician_trajectory_tiago(
         R     = frame['R'].to(device)      # (1, 3, 3)
         T     = frame['T'].to(device)      # (1, 3)
 
+        # Artefact barre IR Orbbec Astra S : ~65 lignes avec profondeur faussement
+        # plate (1–3 m), pleine largeur, position variable (y≈64–122 observé).
+        # En résolution native (H=480), masquer les lignes 62–127 couvre tous les
+        # cas avec marge. Sans ce masque, ~38 000 faux points par frame polluent
+        # covered_scene, surface_scene et SconeOcc → beam search biaisé.
+        # → analyse complète : docs/depth_bar_artifact.md
+        if depth.shape[1] == 480:
+            mask[:, 62:128, :, :] = False
+
         tgt_h, tgt_w = params.image_height, params.image_width
         if depth.shape[1] != tgt_h or depth.shape[2] != tgt_w:
             # (1, H, W, C) → (1, C, H, W) → interpolate → (1, C, h, w) → (1, h, w, C)
@@ -365,6 +375,44 @@ def compute_magician_trajectory_tiago(
         print(f"[Maillon4] Frame initiale sauvegardée : {_current_pt}")
         if live_viewer is not None and tsdf is not None:
             live_viewer.update(tsdf, "pose initiale")
+
+    # ── Sauvegarde incrémentale du summary (anti-crash) ──────────────────────
+
+    def _save_partial_summary() -> None:
+        """Écrase real_run_summary.json après chaque pose — protection anti-crash."""
+        if not output_dir or not _use_real_capture:
+            return
+
+        def _s(lst):
+            if not lst:
+                return {'n': 0, 'mean_s': None, 'min_s': None, 'max_s': None, 'total_s': None}
+            return {
+                'n': len(lst), 'mean_s': round(sum(lst) / len(lst), 2),
+                'min_s': round(min(lst), 2), 'max_s': round(max(lst), 2),
+                'total_s': round(sum(lst), 2),
+            }
+
+        n_nav_total = _n_nav_success + _n_nav_failed
+        data = {
+            'partial'               : True,
+            'pose_i'                : pose_i,
+            'n_poses_visited'       : len(camera.X_cam_history),
+            'n_points_cloud'        : int(full_pc.shape[0]),
+            'coverage_evolution'    : coverage_evolution[:],
+            'n_nav_success'         : _n_nav_success,
+            'n_nav_failed'          : _n_nav_failed,
+            'n_skipped_interactive' : _n_skipped_interactive,
+            'nav_success_rate'      : round(_n_nav_success / n_nav_total, 3) if n_nav_total > 0 else None,
+            'nav_time'              : _s(_t_nav_list),
+            'capture_time'          : _s(_t_capture_list),
+            'beam_search_time'      : _s(_t_beam_list),
+            'total_compute_s'       : round(time.perf_counter() - _t_run_start, 1),
+            'n_captures'            : len(getattr(capture_fn, '_entries', [])),
+        }
+        _spath = os.path.join(output_dir, "real_run_summary.json")
+        os.makedirs(output_dir, exist_ok=True)
+        with open(_spath, 'w') as _f:
+            json.dump(data, _f, indent=2)
 
     # ── Boucle principale ─────────────────────────────────────────────────────
 
@@ -753,6 +801,7 @@ def compute_magician_trajectory_tiago(
                 break
             # Manual goto réussi → on repart pour un nouveau beam search depuis la nouvelle position
             pose_i += 1
+            _save_partial_summary()
             continue
 
         next_idx        = best_trajectory[0]
@@ -794,6 +843,7 @@ def compute_magician_trajectory_tiago(
                         _n_skipped_interactive += 1
                         print(f"[MAGICIAN] Pose {next_idx} passée (exclue pour ce run).")
                         pose_i += 1
+                        _save_partial_summary()
                         _interactive_result = 'skip'
                         break
                     elif cmd == 'v':
@@ -865,6 +915,7 @@ def compute_magician_trajectory_tiago(
                         _manual_idx = _find_nearest_pose_idx(gx, gy)
                         camera.update_camera(_manual_idx)
                         pose_i += 1
+                        _save_partial_summary()
                         _interactive_result = 'manual'
                         break
                     else:
@@ -933,6 +984,7 @@ def compute_magician_trajectory_tiago(
                 interpolation_step += 1
 
         pose_i += 1
+        _save_partial_summary()
 
     # ── Résultat ──────────────────────────────────────────────────────────────
     print("Coverage Evolution:", coverage_evolution)

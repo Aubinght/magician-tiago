@@ -452,9 +452,16 @@ python3 tools/make_mesh_from_scan.py \
   --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view --output mesh.ply
 ```
 
-Artefact barre IR → masqué par `--mask-rows 62 128`. Filtre bilatéral → inutile.
+**Artefact barre IR Orbbec Astra S :**
+~65 lignes horizontales (pleine largeur, y≈64–122, position variable) avec profondeur faussement plate (1–3 m). Artefact matériel IR structuré.
+- Post-traitement : `--mask-rows 62 128` dans `refusion_hires.py`
+- **Temps réel (MAGICIAN) : corrigé dans `process_real_frame()` (2026-05-21)** — `mask[:, 62:128, :, :] = False` avant resize. Sans ce correctif : ~38 000 faux points/frame polluent `covered_scene`, `surface_scene` et SconeOcc → beam search biaisé vers les zones "derrière" la barre.
 
-→ Analyses détaillées + best practices complètes : [docs/reconstruction_quality.md](docs/reconstruction_quality.md)
+→ Analyse complète : [docs/depth_bar_artifact.md](docs/depth_bar_artifact.md)
+
+Filtre bilatéral → inutile (aucune différence visuelle mesurée).
+
+→ Best practices reconstruction : [docs/reconstruction_quality.md](docs/reconstruction_quality.md)
 
 ---
 
