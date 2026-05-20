@@ -71,9 +71,9 @@ ROOM_HEIGHT_M: float = 3.13    # hauteur de la pièce
 
 # Position de départ de TIAGo dans la pièce (mètres depuis les murs)
 # Tiago est à l'origine ROS (0,0) — ces mesures définissent l'offset asymétrique.
-TIAGO_FROM_LEFT_M:  float = 2.67   # distance au mur gauche (10.3 m) → X_mag positif
-# → mur droit à -3.78 m (X_mag−, y_ROS−)
-TIAGO_FROM_BACK_M:  float = 5.24   # distance au mur derrière → Z_mag négatif = -5.24 m
+TIAGO_FROM_LEFT_M:  float = 2.40   # distance au mur gauche (10.3 m) → X_mag positif
+# → mur droit à -4.05 m (X_mag−, y_ROS−)
+TIAGO_FROM_BACK_M:  float = 5.05   # distance au mur derrière → Z_mag négatif = -5.05 m
 
 # Marge de sécurité à partir des murs (mètres) — zone où TIAGo ne navigue pas
 WALL_MARGIN_M: float = 0.5
@@ -121,10 +121,10 @@ CAMERA_CONTRAST_FACTOR: float = 1.2
 # theta_idx : indice d'élévation dans [0, pose_n_theta-1]
 # azim_idx  : indice d'azimut dans [0, pose_n_azim-1]
 # Défaut : centre de la pièce, hauteur bas (w=0), horizontal (mid theta), face +Z_mag
-# X_mag=0 → index 2  (grille L=5, nav -3.28 à +2.17 m, step=1.3625 m → [-3.28,-1.92,-0.55,0.82,2.17])
-# Z_mag=0 → index 5  (grille H=10, nav -4.74 à +4.56 m, step=1.033 m  → [...,-0.61,0.43,...])
+# X_mag=0 → index 3  (grille L=5, nav -3.55 à +1.90 m, step=1.3625 m → [-3.55,-2.19,-0.82,0.54,1.90])
+# Z_mag=0 → index 4  (grille H=10, nav -4.55 à +4.75 m, step=1.033 m  → [...,-0.42,0.62,...])
 START_POSITIONS: List[List[int]] = [
-    [2, 0, 5, CAMERA_POSE_N_THETA // 2, 0],
+    [3, 0, 4, CAMERA_POSE_N_THETA // 2, 0],
 ]
 
 # --- Ratio de visibilité ---
