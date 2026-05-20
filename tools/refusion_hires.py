@@ -58,9 +58,16 @@ def _transfer_colors(pcd: o3d.geometry.PointCloud, mesh: o3d.geometry.TriangleMe
 
 def refusion(log_path: Path, voxel: float, depth_max: float,
              max_tilt_deg: float | None = None,
+             max_frames: int | None = None,
+             bilateral: bool = False,
+             mask_rows: tuple | None = None,
              border_crop: int = 0) -> o3d.geometry.PointCloud:
     with open(log_path) as f:
         log = json.load(f)
+
+    if max_frames is not None:
+        log = log[:max_frames + 1]
+        print(f"  Limite entrées 0–{max_frames} : {len(log)} frames")
 
     if max_tilt_deg is not None:
         import math
@@ -89,6 +96,12 @@ def refusion(log_path: Path, voxel: float, depth_max: float,
             print(f"  [!] frame {i+1} — depth introuvable : {depth_path.name}")
             continue
         depth_m = depth_raw.astype(np.float32) / DEPTH_SCALE
+        if bilateral:
+            mask_valid = depth_m > 0
+            depth_filtered = cv2.bilateralFilter(depth_m, d=0, sigmaColor=0.03, sigmaSpace=5)
+            depth_m = np.where(mask_valid, depth_filtered, 0.0)
+        if mask_rows is not None:
+            depth_m[mask_rows[0]:mask_rows[1], :] = 0.0
         if border_crop > 0:
             depth_m[:border_crop, :]  = 0
             depth_m[-border_crop:, :] = 0
@@ -151,6 +164,10 @@ def main() -> None:
     parser.add_argument("--depth",     type=int,   default=10,   help="Profondeur Poisson (défaut: 10)")
     parser.add_argument("--depth-max",    type=float, default=4.0,  help="Profondeur max capteur en m (défaut: 4.0)")
     parser.add_argument("--max-tilt-deg", type=float, default=None, help="Exclut frames avec |head_tilt| > valeur (degrés)")
+    parser.add_argument("--max-frames",   type=int,   default=None, help="Limite aux N premières entrées du log (0-indexé, inclus)")
+    parser.add_argument("--bilateral",    action="store_true",      help="Filtre bilatéral sur depth avant TSDF (σ_color=3cm, σ_space=5px) — réduit bruit capteur")
+    parser.add_argument("--mask-rows",   type=int, nargs=2, metavar=("Y_MIN", "Y_MAX"), default=None,
+                        help="Masque les lignes [Y_MIN, Y_MAX) du depth (artefact barre horizontale capteur)")
     parser.add_argument("--border-crop",   type=int,   default=0,    help="Rogne N pixels sur chaque bord de l'image depth (défaut: 0)")
     parser.add_argument("--no-mesh",      action="store_true",      help="Ne génère pas le mesh")
     parser.add_argument("--no-view",      action="store_true",      help="Pas de visu Open3D")
@@ -162,6 +179,12 @@ def main() -> None:
 
     out_dir = log_path.parent
     suffix = f"_v{int(args.voxel*100):02d}cm_dmax{int(args.depth_max*10):02d}dm"
+    if args.bilateral:
+        suffix += "_bilateral"
+    if args.mask_rows is not None:
+        suffix += f"_norows{args.mask_rows[0]}-{args.mask_rows[1]}"
+    if args.max_frames is not None:
+        suffix += f"_f{args.max_frames:04d}"
     if args.max_tilt_deg is not None:
         suffix += f"_tilt{int(args.max_tilt_deg)}deg"
     if args.border_crop > 0:
@@ -169,7 +192,9 @@ def main() -> None:
 
     print(f"\n=== Re-fusion TSDF {args.voxel*100:.0f} cm ===")
     pcd = refusion(log_path, voxel=args.voxel, depth_max=args.depth_max,
-                   max_tilt_deg=args.max_tilt_deg, border_crop=args.border_crop)
+                   max_tilt_deg=args.max_tilt_deg, max_frames=args.max_frames,
+                   bilateral=args.bilateral, mask_rows=args.mask_rows,
+                   border_crop=args.border_crop)
 
     pcd_out = out_dir / f"scan_final_hires{suffix}.ply"
     o3d.io.write_point_cloud(str(pcd_out), pcd)

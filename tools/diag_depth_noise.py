@@ -130,7 +130,8 @@ def analyze_frame(depth_path: Path, save_dir: Path | None, show: bool) -> dict:
     d_vis = depth_m.copy()
     d_vis[~valid] = np.nan
     ax_d = fig.add_subplot(gs[0, 1])
-    im = ax_d.imshow(d_vis, cmap="turbo", vmin=0.3, vmax=min(d_valid.max(), 5.0))
+    vmax_d = float(d_valid.max()) if n_valid > 0 else 1.0
+    im = ax_d.imshow(d_vis, cmap="turbo", vmin=0.3, vmax=min(vmax_d, 5.0))
     plt.colorbar(im, ax=ax_d, fraction=0.046, label="m")
     ax_d.set_title("Profondeur (m)")
     ax_d.axis("off")

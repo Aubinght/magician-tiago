@@ -526,6 +526,7 @@ def main():
         )
 
         summary = {
+            'partial'            : False,
             # Métriques existantes
             'n_poses_visited'    : len(camera.X_cam_history),
             'n_points_cloud'     : full_pc.shape[0],

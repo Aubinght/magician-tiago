@@ -151,11 +151,85 @@ python tiago_integration/run_real.py \
 À la fin du run, `run_real.py` génère automatiquement dans `output_real/` :
 - `scan_final_hires_v02cm.ply` — nuage TSDF 2 cm
 - `scan_final_hires_v02cm_mesh.ply` — mesh Poisson (depth=7)
+- `real_run_summary.json` avec `"partial": false` — résumé complet (coverage, stats nav, timings, bbox, FK tilt)
 
-Pour relancer manuellement avec filtrage des frames inclinées :
+> **Protection anti-crash :** `real_run_summary.json` est **écrasé après chaque pose**.
+> Si le run plante, le fichier contient l'état à la dernière pose réussie avec `"partial": true`.
+> Les champs `config`, `scan_log`, `acquisition_*`, `reconstruction_bbox` et `fk_head_tilt_stability`
+> ne sont disponibles que dans le summary final (run complet).
+
+Pour relancer manuellement le post-traitement :
 
 ```bash
+# Re-fusion avec filtrage des frames inclinées (recommandé)
 python3 tools/refusion_hires.py \
     output_real/scan_log.json \
-    --max-tilt-deg 10
+    --voxel 0.02 --depth-max 3.0 --max-tilt-deg 10 --no-mesh --no-view
+
+# Re-fusion haute densité (1 cm — ×5 points, ×4 temps)
+python3 tools/refusion_hires.py \
+    output_real/scan_log.json \
+    --voxel 0.01 --depth-max 3.0 --no-mesh --no-view
+
+# Limiter à une portion du scan (ex. frames 0–49)
+python3 tools/refusion_hires.py \
+    output_real/scan_log.json \
+    --voxel 0.02 --max-frames 49 --no-mesh --no-view
+
+# Générer le mesh depuis un PLY existant (sans écraser les précédents)
+python3 tools/make_mesh_from_scan.py \
+    output_real/scan_final_hires_v02cm_dmax30dm.ply \
+    --depth 7 --density-quantile 0.25 --no-view \
+    --output output_real/scan_final_hires_v02cm_dmax30dm_q025_mesh.ply
 ```
+
+**Options `refusion_hires.py` :** `--voxel` (taille voxel m) · `--depth-max` (portée capteur m) · `--mask-rows Y_MIN Y_MAX` (masque barre IR) · `--max-tilt-deg` (filtre FK) · `--max-frames N` · `--bilateral` · `--no-mesh` · `--no-view`
+
+**Options `make_mesh_from_scan.py` :** `--depth` (7–11) · `--density-quantile` (0.15–0.40 anti-bulles) · `--std-ratio` (défaut 2.0, réduire à 1.5) · `--output` (chemin explicite, évite l'écrasement)
+
+### Best practices validées (2026-05-21)
+
+Paramètres optimaux identifiés sur scan réel TIAGo (pièce ~8×6m, Orbbec Astra S) :
+
+```bash
+# Nuage optimal
+python3 tools/refusion_hires.py output_dir/scan_log.json \
+    --voxel 0.01 --depth-max 3.0 --mask-rows 62 128 --no-mesh --no-view
+
+# Mesh optimal
+python3 tools/make_mesh_from_scan.py \
+    output_dir/scan_final_hires_v01cm_dmax30dm_norows62-128.ply \
+    --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view \
+    --output output_dir/scan_final_hires_v01cm_dmax30dm_norows62-128_q035_mesh.ply
+```
+
+| Choix | Valeur | Raison |
+|---|---|---|
+| voxel | 1 cm | Nettement meilleur que 2 cm |
+| depth-max | 3 m | Astra S trop bruité au-delà |
+| mask-rows | 62 128 | Artefact barre IR (varie y=64–127 selon position robot) |
+| frames tilt | garder | Même qualité qu'sans tilt, plus complet |
+| bilateral | non | Aucun gain visuel mesuré |
+
+> **Artefact barre IR Orbbec Astra S :** bande de ~60 lignes de pixels avec une profondeur faussement faible et constante, pleine largeur (640 px).
+>
+> **Caractéristiques mesurées :**
+> - Position verticale variable selon la position XY du robot dans la pièce (pas liée au tilt, pas liée à la hauteur Z — confirmé identique à 1 mm près)
+> - Profondeur de la barre aussi variable d'une frame à l'autre (1.07 m, 2.43 m, 2.78 m observés)
+> - → Artefact **optique dynamique** (interaction projecteur IR ↔ surfaces de la scène), pas une ligne morte fixe du capteur
+>
+> **Signature de détection** (profil médian ligne par ligne) :
+> - Rupture de profondeur > 0.25 m en 1 ligne
+> - Valeur plate sur 50–65 lignes consécutives
+> - n_valid ≥ 500 pixels (pleine largeur)
+>
+> **Snapshots de référence** (diags dans `Results_frames_magician/20/05_18h33/diag_depth/`) :
+> - `snapshot_20260520_185427` → barre y=64–122, depth=2.78 m, robot=[0.535, -0.861]
+> - `snapshot_20260520_191240` → barre y=67–124, depth=2.43 m
+> - `snapshot_20260520_193347` → barre y=97–127, depth=1.07 m, robot=[-2.111, 1.263] — note : y=0-23 à 1.07 m = table réelle, pas un artefact
+>
+> **Masque `62 128`** couvre tous les cas observés (+5 px de marge de chaque côté).
+>
+> **Mesh de référence validé :** `scan_final_hires_v01cm_dmax30dm_bilateral_norows64-123_q035_mesh.ply` — jugé "très très bien" (1.4M pts, masque 64-123 légèrement plus étroit mais résultat visuel excellent).
+>
+> Voir section 11b de NOTES.md pour l'analyse complète.

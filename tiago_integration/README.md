@@ -79,6 +79,8 @@ tiago_integration/
 - `compute_magician_trajectory_tiago(...)` — drop-in de `compute_magician_trajectory`
   - Si `bridge=None` ou `capture_fn=None` : mode simulation inchangé
   - Sinon : capture réelle, intégration TSDF, resize auto vers résolution MAGICIAN
+  - **Sauvegarde incrémentale** : écrase `output_dir/real_run_summary.json` après chaque pose
+    (`"partial": true` en cours de run, `"partial": false` à la fin via `run_real.py`)
 
 ### `testing.py`
 - `FakeNavigationBridge` — expose `execute_goal()` et `last_goal`, compte les appels
