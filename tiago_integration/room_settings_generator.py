@@ -65,21 +65,23 @@ import numpy as np
 # Laisser les valeurs par défaut tant que les mesures ne sont pas faites.
 
 # --- Dimensions physiques de la pièce (mètres) ---
-ROOM_LENGTH_M: float = 8.9     # dimension de la pièce dans l'axe Z_mag (longueur)
-ROOM_WIDTH_M:  float = 6.35    # dimension de la pièce dans l'axe X_mag (largeur)
-ROOM_HEIGHT_M: float = 2.5     # hauteur de la pièce
+ROOM_LENGTH_M: float = 10.3    # dimension de la pièce dans l'axe Z_mag (longueur)
+ROOM_WIDTH_M:  float = 6.45    # dimension de la pièce dans l'axe X_mag (largeur)
+ROOM_HEIGHT_M: float = 3.13    # hauteur de la pièce
 
 # Position de départ de TIAGo dans la pièce (mètres depuis les murs)
 # Tiago est à l'origine ROS (0,0) — ces mesures définissent l'offset asymétrique.
-TIAGO_FROM_LEFT_M:  float = 3.46   # distance au mur gauche  → X_mag positif = 3.46 m
-TIAGO_FROM_BACK_M:  float = 1.14   # distance au mur derrière → Z_mag négatif = -1.14 m
+TIAGO_FROM_LEFT_M:  float = 2.40   # distance au mur gauche (10.3 m) → X_mag positif
+# → mur droit à -4.05 m (X_mag−, y_ROS−)
+TIAGO_FROM_BACK_M:  float = 5.05   # distance au mur derrière → Z_mag négatif = -5.05 m
 
 # Marge de sécurité à partir des murs (mètres) — zone où TIAGo ne navigue pas
 WALL_MARGIN_M: float = 0.5
 
 # --- Caméra ---
 # TODO : mesurer via : rosrun tf tf_echo /map /xtion_depth_optical_frame  (composante z)
-CAMERA_HEIGHT_M: float = 1.247   # hauteur de la caméra au-dessus du sol (m)
+# sh source /opt/pal/gallium/setup.bash && rosrun tf tf_echo /base_footprint /xtion_depth_optical_frame
+CAMERA_HEIGHT_M: float = 1.393   # hauteur de la caméra au-dessus du sol (m)
 
 # Tolérance de hauteur de caméra (±, mètres) pour la grille de poses.
 # Faible car la hauteur de TIAGo est pratiquement fixe.
@@ -88,9 +90,9 @@ CAMERA_HEIGHT_TOLERANCE_M: float = 0.1
 # --- Grille de scène ---
 # Nombre de cellules dans chaque dimension de la grille de scène.
 # Règle pratique : ~1 cellule par mètre. On choisit des petits entiers.
-SCENE_GRID_L: int = 7     # axe X_mag (largeur de la pièce, ~1 cellule/m pour 6.35 m)
-SCENE_GRID_W: int = 3     # axe Y_mag (hauteur de la pièce)
-SCENE_GRID_H: int = 9     # axe Z_mag (longueur de la pièce, ~1 cellule/m pour 8.9 m)
+SCENE_GRID_L: int = 7     # axe X_mag (largeur de la pièce, ~1 cellule/m pour 6.45 m)
+SCENE_GRID_W: int = 4     # axe Y_mag (hauteur de la pièce, ~1 cellule/m pour 3.13 m)
+SCENE_GRID_H: int = 11    # axe Z_mag (longueur de la pièce, ~1 cellule/m pour 10.3 m)
 
 # Résolution des cellules de scène (mètres, en unités fichier avant ×10).
 # 0.05 = 5 cm en interne après ×10. Identique aux scènes de référence.
@@ -99,9 +101,9 @@ SCENE_CELL_CAPACITY: int = 1000  # points max par cellule
 
 # --- Grille de poses caméra ---
 # Nombre de positions de caméra dans la grille 3D (pose_l × pose_w × pose_h).
-CAMERA_POSE_L: int = 6    # axe X_mag (largeur navigable ~5.35 m)
+CAMERA_POSE_L: int = 5    # axe X_mag (largeur navigable ~5.45 m, step ~1.36 m)
 CAMERA_POSE_W: int = 2    # axe Y_mag (hauteur) — faible : hauteur presque fixe
-CAMERA_POSE_H: int = 8    # axe Z_mag (longueur navigable ~7.9 m)
+CAMERA_POSE_H: int = 10   # axe Z_mag (longueur navigable ~9.3 m, step ~1.03 m)
 
 # Nombre d'angles d'élévation (theta/elev) et d'azimut par position.
 # pose_n_theta : angles de tilt de tête (ex. 5 = de -30° à +30°)
@@ -119,11 +121,10 @@ CAMERA_CONTRAST_FACTOR: float = 1.2
 # theta_idx : indice d'élévation dans [0, pose_n_theta-1]
 # azim_idx  : indice d'azimut dans [0, pose_n_azim-1]
 # Défaut : centre de la pièce, hauteur bas (w=0), horizontal (mid theta), face +Z_mag
-# TODO : ajuster selon la position réelle de départ de TIAGo dans la pièce
-# X_mag=0 → index 2  (grille L=6, -2.39 à +2.96, step=1.07 m)
-# Z_mag=0 → index 1  (grille H=8, -0.64 à +7.26, step=1.13 m)
+# X_mag=0 → index 3  (grille L=5, nav -3.55 à +1.90 m, step=1.3625 m → [-3.55,-2.19,-0.82,0.54,1.90])
+# Z_mag=0 → index 4  (grille H=10, nav -4.55 à +4.75 m, step=1.033 m  → [...,-0.42,0.62,...])
 START_POSITIONS: List[List[int]] = [
-    [2, 0, 1, CAMERA_POSE_N_THETA // 2, 0],
+    [3, 0, 4, CAMERA_POSE_N_THETA // 2, 0],
 ]
 
 # --- Ratio de visibilité ---

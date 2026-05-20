@@ -226,3 +226,4 @@ class TSDFFusion:
             pcd = self._volume.extract_point_cloud()
             pts = np.asarray(pcd.points)
         return torch.from_numpy(pts.astype(np.float32))
+

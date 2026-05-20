@@ -111,7 +111,14 @@ python tiago_integration/run_real.py \
   --host 10.68.0.1 \
   --n_poses 5 \
   --output_dir output_real/
-# interactive=True par défaut : [ENTRÉE] confirmer | [s] passer | [v] voir TSDF Open3D | [q] quitter
+# interactive=True par défaut :
+#   [ENTRÉE] confirmer → navigation + capture (pose_i++)
+#   [s]      passer   → PAS de navigation, PAS de capture, pose_i++ quand même,
+#                       pose blacklistée (_skipped_poses) pour ce run uniquement.
+#                       Différence vs échec nav : _failed_base_keys n'est PAS mis à jour
+#                       → les autres orientations à la même position robot restent proposables.
+#   [v]      voir nuage → ouvre Open3D (bloquant jusqu'à fermeture fenêtre)
+#   [q]      quitter   → arrêt propre, génère PLY + mesh
 # --no_interactive pour mode autonome total
 # À la fin : génère automatiquement scan_final_hires_v02cm.ply + mesh dans output_dir/
 ```

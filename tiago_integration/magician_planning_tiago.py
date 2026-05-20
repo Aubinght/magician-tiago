@@ -87,6 +87,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import math
 import sys
+import time
 import torch
 from macarons.utility.macarons_utils import *          # fill_surface_scene, get_camera_RT, …
 from macarons.utility.magician_utils import *           # line_segment_*, …
@@ -170,9 +171,9 @@ def compute_magician_trajectory_tiago(
 
     Returns
     -------
-    Même tuple que compute_magician_trajectory :
+    Même tuple que compute_magician_trajectory + run_stats :
         (coverage_evolution, X_cam_history, V_cam_history,
-         full_pc, full_pc_colors, full_pc_idx)
+         full_pc, full_pc_colors, full_pc_idx, run_stats)
     """
 
     # ── Validation des arguments TIAGo ────────────────────────────────────────
@@ -203,6 +204,15 @@ def compute_magician_trajectory_tiago(
     pose_i = 0
     _skipped_poses: set = set()    # indices skippés via [s] ou navigation échouée
     _failed_base_keys: set = set() # bases (X,Y,azim) inaccessibles → tous tilts exclus
+
+    # ── Stats de run (métriques niveau 1) ────────────────────────────────────
+    _t_run_start         = time.perf_counter()
+    _t_nav_list: list    = []     # durée navigation par pose réussie (s)
+    _t_capture_list: list= []     # durée capture (appel capture_fn) par pose réussie (s)
+    _t_beam_list: list   = []     # durée beam search par itération (s)
+    _n_nav_success       = 0
+    _n_nav_failed        = 0
+    _n_skipped_interactive = 0
 
     def _pose_key(idx) -> tuple:
         if hasattr(idx, 'cpu'):
@@ -299,6 +309,32 @@ def compute_magician_trajectory_tiago(
 
         error_mask = mask.clone()
         return _process_frame(depth, mask, error_mask, rgb, R, T)
+
+    def _find_nearest_pose_idx(x_ros: float, y_ros: float) -> int:
+        """Retourne l'index MAGICIAN le plus proche de (x_ros, y_ros) en convention ZX."""
+        scale = params.scene_scale_factor
+        target_X = y_ros * scale   # X_mag = y_ros * 10  (convention ZX)
+        target_Z = x_ros * scale   # Z_mag = x_ros * 10
+        n_total = int(
+            settings.camera.pose_l
+            * settings.camera.pose_w
+            * settings.camera.pose_h
+            * settings.camera.pose_n_elev
+            * settings.camera.pose_n_azim
+        )
+        best_idx, best_dist = 0, float('inf')
+        for idx in range(n_total):
+            try:
+                p, _ = camera.get_pose_from_idx(idx)
+                pa = p.cpu().numpy() if hasattr(p, 'cpu') else p
+                d = math.sqrt((pa[0] - target_X) ** 2 + (pa[2] - target_Z) ** 2)
+                if d < best_dist:
+                    best_dist = d
+                    best_idx = idx
+            except Exception:
+                continue
+        print(f"[MANUAL] Pose MAGICIAN la plus proche : idx={best_idx}  (dist {best_dist:.2f} u.)")
+        return best_idx
 
     # ── Capture initiale (mode réel) ──────────────────────────────────────────
     #
@@ -505,6 +541,7 @@ def compute_magician_trajectory_tiago(
         print(f"historical: {novelty_values.sum().item()}/{n_points}")
 
         # ── Beam Search ───────────────────────────────────────────────────────
+        _t_beam_start    = time.perf_counter()
         remaining_steps  = params.n_poses_in_trajectory + 1 - history_length
         print(f"Beam search remain: {remaining_steps} steps")
 
@@ -633,14 +670,91 @@ def compute_magician_trajectory_tiago(
                 f"from {len(all_candidates)} candidates"
             )
 
+        _t_beam_list.append(time.perf_counter() - _t_beam_start)
+
         if not beams:
             print("No valid trajectory found!")
-            break
+            _no_traj_break = True
+        else:
+            best_trajectory = beams[0]['trajectory']
+            _no_traj_break  = not best_trajectory
+            if _no_traj_break:
+                print("No valid trajectory found — toutes les poses accessibles sont épuisées.")
 
-        best_trajectory = beams[0]['trajectory']
-        if not best_trajectory:
-            print("No valid trajectory found — toutes les poses accessibles sont épuisées.")
-            break
+        if _no_traj_break:
+            if not (interactive and bridge is not None):
+                break
+            # ── Prompt manuel d'urgence ────────────────────────────────────────
+            print("\n" + "="*60)
+            print("MAGICIAN n'a plus de poses accessibles depuis la position courante.")
+            print("Vous pouvez naviguer manuellement vers une nouvelle zone.")
+            print("="*60)
+            _exhausted_result = 'quit'
+            while True:
+                raw_ex = input("  [g X Y θ] goto manuel  [q] quitter : ").strip()
+                cmd_ex = raw_ex.lower()
+                if cmd_ex == 'q':
+                    break
+                elif cmd_ex.startswith('g ') or cmd_ex == 'g':
+                    parts_ex = raw_ex.split()
+                    if len(parts_ex) < 3:
+                        print("  Usage: g <x_ros> <y_ros> [theta_deg]")
+                        continue
+                    try:
+                        gx_ex     = float(parts_ex[1])
+                        gy_ex     = float(parts_ex[2])
+                        gtheta_ex = float(parts_ex[3]) if len(parts_ex) > 3 else 0.0
+                    except ValueError:
+                        print("  Valeurs invalides — x, y, theta doivent être des nombres.")
+                        continue
+                    try:
+                        from magician_bridge import navigate_to as _nav_to_ex
+                    except ImportError:
+                        from tiago_commandes.magician_bridge import navigate_to as _nav_to_ex
+                    _gtheta_rad_ex = math.radians(gtheta_ex)
+                    print(f"\n[MANUAL] Navigation → x={gx_ex:.2f} m  y={gy_ex:.2f} m  θ={gtheta_ex:.1f}°")
+                    _t_gnav_ex = time.perf_counter()
+                    _gnav_ok_ex = _nav_to_ex(bridge.client, gx_ex, gy_ex, _gtheta_rad_ex)
+                    if not _gnav_ok_ex:
+                        _n_nav_failed += 1
+                        print("[MANUAL] Navigation échouée. Essayer une autre position.")
+                        continue
+                    _n_nav_success += 1
+                    _t_nav_list.append(time.perf_counter() - _t_gnav_ex)
+                    if _use_real_capture:
+                        _t_gcap_ex = time.perf_counter()
+                        _gresult_ex = capture_fn(head_tilt_rad=None)
+                        _t_capture_list.append(time.perf_counter() - _t_gcap_ex)
+                        if _gresult_ex is not None:
+                            from tiago_integration.frame_integration import integrate_capture
+                            _current_pt = integrate_capture(
+                                result             = _gresult_ex,
+                                intrinsics         = camera_intrinsics,
+                                tsdf               = tsdf,
+                                zfar               = camera.zfar,
+                                output_dir         = output_dir,
+                                frame_idx          = pose_i + 1,
+                                device             = device,
+                                scene_scale_factor = params.scene_scale_factor,
+                            )
+                            print(f"[MANUAL] Frame sauvegardée : {_current_pt}")
+                            if live_viewer is not None and tsdf is not None:
+                                live_viewer.update(tsdf, f"manual {pose_i+1}")
+                        else:
+                            print("[MANUAL] Capture échouée — frame précédente réutilisée.")
+                    _manual_idx_ex = _find_nearest_pose_idx(gx_ex, gy_ex)
+                    camera.update_camera(_manual_idx_ex)
+                    print(f"[MANUAL] Pose idx={_manual_idx_ex} marquée visitée.")
+                    _exhausted_result = 'manual'
+                    break
+                else:
+                    print("  Commande inconnue. Tapez 'g X Y theta' ou 'q'.")
+            if _exhausted_result == 'quit':
+                break
+            # Manual goto réussi → on repart pour un nouveau beam search depuis la nouvelle position
+            pose_i += 1
+            continue
+
         next_idx        = best_trajectory[0]
         next_pose, _    = camera.get_pose_from_idx(next_idx)
         print(f"move one step: pose_idx = {next_idx}")
@@ -664,19 +778,25 @@ def compute_magician_trajectory_tiago(
                 except Exception:
                     pass
                 print(f"{'='*60}")
+                _interactive_result = 'confirm'
                 while True:
-                    ans = input(
-                        "  [ENTRÉE] confirmer  [s] passer  [v] voir nuage  [q] quitter : "
-                    ).strip().lower()
-                    if ans == 'q':
+                    raw = input(
+                        "  [ENTRÉE] confirmer  [s] passer  [v] voir nuage"
+                        "  [g X Y θ] goto manuel  [q] quitter : "
+                    ).strip()
+                    cmd = raw.lower()
+                    if cmd == 'q':
+                        _interactive_result = 'quit'
                         print("[MAGICIAN] Arrêt demandé par l'utilisateur.")
                         break
-                    elif ans == 's':
+                    elif cmd == 's':
                         _skipped_poses.add(_pose_key(next_idx))
+                        _n_skipped_interactive += 1
                         print(f"[MAGICIAN] Pose {next_idx} passée (exclue pour ce run).")
                         pose_i += 1
+                        _interactive_result = 'skip'
                         break
-                    elif ans == 'v':
+                    elif cmd == 'v':
                         if tsdf is not None:
                             try:
                                 import open3d as o3d
@@ -694,17 +814,73 @@ def compute_magician_trajectory_tiago(
                                 print(f"[View] Erreur Open3D : {e}")
                         else:
                             print("[View] TSDF non disponible (--no_tsdf).")
-                        continue  # reboucle sur le même input
+                        continue
+                    elif cmd.startswith('g ') or cmd == 'g':
+                        parts = raw.split()
+                        if len(parts) < 3:
+                            print("  Usage: g <x_ros> <y_ros> [theta_deg]")
+                            continue
+                        try:
+                            gx     = float(parts[1])
+                            gy     = float(parts[2])
+                            gtheta = float(parts[3]) if len(parts) > 3 else 0.0
+                        except ValueError:
+                            print("  Valeurs invalides — x, y, theta doivent être des nombres.")
+                            continue
+                        try:
+                            from magician_bridge import navigate_to as _nav_to
+                        except ImportError:
+                            from tiago_commandes.magician_bridge import navigate_to as _nav_to
+                        _gtheta_rad = math.radians(gtheta)
+                        print(f"\n[MANUAL] Navigation → x={gx:.2f} m  y={gy:.2f} m  θ={gtheta:.1f}°")
+                        _t_gnav = time.perf_counter()
+                        _gnav_ok = _nav_to(bridge.client, gx, gy, _gtheta_rad)
+                        if not _gnav_ok:
+                            _n_nav_failed += 1
+                            print("[MANUAL] Navigation échouée. Choisir une autre action.")
+                            continue
+                        _n_nav_success += 1
+                        _t_nav_list.append(time.perf_counter() - _t_gnav)
+                        if _use_real_capture:
+                            _t_gcap = time.perf_counter()
+                            _gresult = capture_fn(head_tilt_rad=None)
+                            _t_capture_list.append(time.perf_counter() - _t_gcap)
+                            if _gresult is not None:
+                                from tiago_integration.frame_integration import integrate_capture
+                                _current_pt = integrate_capture(
+                                    result             = _gresult,
+                                    intrinsics         = camera_intrinsics,
+                                    tsdf               = tsdf,
+                                    zfar               = camera.zfar,
+                                    output_dir         = output_dir,
+                                    frame_idx          = pose_i + 1,
+                                    device             = device,
+                                    scene_scale_factor = params.scene_scale_factor,
+                                )
+                                print(f"[MANUAL] Frame sauvegardée : {_current_pt}")
+                                if live_viewer is not None and tsdf is not None:
+                                    live_viewer.update(tsdf, f"manual {pose_i+1}")
+                            else:
+                                print("[MANUAL] Capture échouée — frame précédente réutilisée.")
+                        _manual_idx = _find_nearest_pose_idx(gx, gy)
+                        camera.update_camera(_manual_idx)
+                        pose_i += 1
+                        _interactive_result = 'manual'
+                        break
                     else:
                         break  # ENTRÉE ou autre → confirmer
-                if ans == 'q':
+                if _interactive_result == 'quit':
                     break
-                if ans == 's':
+                if _interactive_result in ('skip', 'manual'):
                     continue
 
+            _t_nav_start = time.perf_counter()
             success = bridge.execute_goal(tuple(next_pose.cpu().numpy()))
+            _t_nav_elapsed = time.perf_counter() - _t_nav_start
 
             if success:
+                _n_nav_success += 1
+                _t_nav_list.append(_t_nav_elapsed)
                 camera.update_camera(next_idx)
 
                 if _use_real_capture:
@@ -713,7 +889,9 @@ def compute_magician_trajectory_tiago(
                         if bridge.last_goal is not None
                         else None
                     )
+                    _t_cap_start = time.perf_counter()
                     result = capture_fn(head_tilt_rad=head_tilt)
+                    _t_capture_list.append(time.perf_counter() - _t_cap_start)
                     if result is not None:
                         from tiago_integration.frame_integration import integrate_capture
                         _current_pt = integrate_capture(
@@ -735,6 +913,7 @@ def compute_magician_trajectory_tiago(
                             "réutilisation de la frame précédente."
                         )
             else:
+                _n_nav_failed += 1
                 pose_arr = tuple(next_pose.cpu().numpy())
                 _skipped_poses.add(_pose_key(next_idx))
                 bk = _base_key(pose_arr)
@@ -758,6 +937,27 @@ def compute_magician_trajectory_tiago(
     # ── Résultat ──────────────────────────────────────────────────────────────
     print("Coverage Evolution:", coverage_evolution)
 
+    def _stats_summary(lst):
+        if not lst:
+            return {'n': 0, 'mean_s': None, 'min_s': None, 'max_s': None, 'total_s': None}
+        return {
+            'n'      : len(lst),
+            'mean_s' : round(sum(lst) / len(lst), 2),
+            'min_s'  : round(min(lst), 2),
+            'max_s'  : round(max(lst), 2),
+            'total_s': round(sum(lst), 2),
+        }
+
+    run_stats = {
+        'n_nav_success'         : _n_nav_success,
+        'n_nav_failed'          : _n_nav_failed,
+        'n_skipped_interactive' : _n_skipped_interactive,
+        'nav_time'              : _stats_summary(_t_nav_list),
+        'capture_time'          : _stats_summary(_t_capture_list),
+        'beam_search_time'      : _stats_summary(_t_beam_list),
+        'total_compute_s'       : round(time.perf_counter() - _t_run_start, 1),
+    }
+
     return (
         coverage_evolution,
         camera.X_cam_history,
@@ -765,4 +965,5 @@ def compute_magician_trajectory_tiago(
         full_pc,
         full_pc_colors,
         full_pc_idx,
+        run_stats,
     )

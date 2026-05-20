@@ -32,9 +32,11 @@ Arguments
 from __future__ import annotations
 
 import argparse
+import datetime
 import gc
 import getpass
 import json
+import math
 import os
 import sys
 
@@ -205,12 +207,13 @@ class _LoggingCaptureFn:
         result = self._inner(head_tilt_rad=head_tilt_rad)
         if result is not None:
             self._entries.append({
-                'translation' : result['translation'],
-                'quaternion'  : result['quaternion'],
-                'rgb_path'    : result['rgb_path'],
-                'depth_path'  : result['depth_path'],
-                'head_joints' : result.get('head_joints', {'head_1': None, 'head_2': None}),
-                'pose_source' : result.get('pose_source', 'fk'),
+                'translation'        : result['translation'],
+                'quaternion'         : result['quaternion'],
+                'rgb_path'           : result['rgb_path'],
+                'depth_path'         : result['depth_path'],
+                'head_joints'        : result.get('head_joints', {'head_1': None, 'head_2': None}),
+                'pose_source'        : result.get('pose_source', 'fk'),
+                'commanded_tilt_rad' : head_tilt_rad,
             })
             with open(self._path, 'w') as f:
                 json.dump(self._entries, f, indent=2)
@@ -445,7 +448,7 @@ def main():
         if live_viewer is not None:
             live_viewer.close()
 
-        coverage_evolution, X_cam_history, V_cam_history, full_pc, _, _ = results
+        coverage_evolution, X_cam_history, V_cam_history, full_pc, _, _, run_stats = results
 
         # ── Rapport ───────────────────────────────────────────────────────────
         print("\n" + "="*60)
@@ -456,13 +459,98 @@ def main():
         print(f"  Couverture finale: {coverage_evolution[-1]:.3f}")
 
         os.makedirs(args.output_dir, exist_ok=True)
+
+        # ── Métriques niveau 1 ────────────────────────────────────────────────
+
+        # Étendue 3D reconstruite (bounding box du nuage de points final)
+        reconstruction_bbox_m3 = None
+        if full_pc.shape[0] > 0:
+            try:
+                mins = full_pc.min(dim=0).values.cpu()
+                maxs = full_pc.max(dim=0).values.cpu()
+                extents = (maxs - mins).tolist()
+                reconstruction_bbox_m3 = {
+                    'x_m': round(extents[0], 3),
+                    'y_m': round(extents[1], 3),
+                    'z_m': round(extents[2], 3),
+                    'volume_m3': round(extents[0] * extents[1] * extents[2], 3),
+                }
+            except Exception:
+                pass
+
+        # Temps d'acquisition (premier snapshot → dernier snapshot)
+        acquisition_duration_s = None
+        acquisition_start      = None
+        acquisition_end        = None
+        entries = capture_fn._entries
+        if len(entries) >= 2:
+            def _ts_from_path(path):
+                import re
+                m = re.search(r'snapshot_(\d{8})_(\d{6})', path)
+                if m:
+                    return datetime.datetime.strptime(
+                        m.group(1) + m.group(2), '%Y%m%d%H%M%S'
+                    )
+                return None
+            t0 = _ts_from_path(entries[0].get('rgb_path', ''))
+            t1 = _ts_from_path(entries[-1].get('rgb_path', ''))
+            if t0 and t1:
+                acquisition_start      = t0.isoformat()
+                acquisition_end        = t1.isoformat()
+                acquisition_duration_s = int((t1 - t0).total_seconds())
+
+        # Stabilité FK (écart head_2 mesuré vs commandé)
+        fk_tilt_errors = []
+        for e in entries:
+            cmd = e.get('commanded_tilt_rad')
+            meas = (e.get('head_joints') or {}).get('head_2')
+            if cmd is not None and meas is not None:
+                fk_tilt_errors.append(abs(meas - cmd))
+        fk_stability = None
+        if fk_tilt_errors:
+            fk_stability = {
+                'n'           : len(fk_tilt_errors),
+                'mean_err_rad': round(sum(fk_tilt_errors) / len(fk_tilt_errors), 4),
+                'mean_err_deg': round(math.degrees(
+                    sum(fk_tilt_errors) / len(fk_tilt_errors)
+                ), 2),
+                'max_err_rad' : round(max(fk_tilt_errors), 4),
+                'max_err_deg' : round(math.degrees(max(fk_tilt_errors)), 2),
+            }
+
+        # Taux de succès navigation
+        n_nav_total = run_stats['n_nav_success'] + run_stats['n_nav_failed']
+        nav_success_rate = (
+            round(run_stats['n_nav_success'] / n_nav_total, 3)
+            if n_nav_total > 0 else None
+        )
+
         summary = {
+            # Métriques existantes
             'n_poses_visited'    : len(camera.X_cam_history),
             'n_points_cloud'     : full_pc.shape[0],
             'coverage_evolution' : coverage_evolution,
             'config'             : config_path,
             'scan_log'           : os.path.abspath(scan_log),
-            'n_captures'         : len(capture_fn._entries),
+            'n_captures'         : len(entries),
+            # Navigation
+            'n_nav_success'         : run_stats['n_nav_success'],
+            'n_nav_failed'          : run_stats['n_nav_failed'],
+            'n_skipped_interactive' : run_stats['n_skipped_interactive'],
+            'nav_success_rate'      : nav_success_rate,
+            # Temps d'acquisition (premier → dernier snapshot)
+            'acquisition_start'     : acquisition_start,
+            'acquisition_end'       : acquisition_end,
+            'acquisition_duration_s': acquisition_duration_s,
+            # Timings détaillés
+            'nav_time'              : run_stats['nav_time'],
+            'capture_time'          : run_stats['capture_time'],
+            'beam_search_time'      : run_stats['beam_search_time'],
+            'total_compute_s'       : run_stats['total_compute_s'],
+            # Étendue 3D reconstruite
+            'reconstruction_bbox'   : reconstruction_bbox_m3,
+            # Stabilité FK tête
+            'fk_head_tilt_stability': fk_stability,
         }
         summary_path = os.path.join(args.output_dir, "real_run_summary.json")
         with open(summary_path, 'w') as f:

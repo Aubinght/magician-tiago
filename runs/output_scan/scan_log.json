@@ -2,47 +2,47 @@
   {
     "capture_idx": 1,
     "command": "go",
-    "timestamp": "2026-05-19T19:26:45.897161",
+    "timestamp": "2026-05-20T18:31:39.492436",
     "translation": [
-      0.2590113813991891,
-      0.010369561553681989,
-      1.247155283693101
+      -0.04150472930641614,
+      0.1429644820377046,
+      1.392175275210048
     ],
     "quaternion": [
-      -0.4849156719637029,
-      0.5269143650146059,
-      -0.5154765458216757,
-      0.4706399618955014
+      -0.7162133827922704,
+      0.024124253764877097,
+      -0.026256379514416662,
+      0.6969698797109783
     ],
     "pose_source": "fk",
     "head_joints": {
-      "head_1": -0.002241367852759968,
+      "head_1": -0.0007054781110049646,
       "head_2": -0.014653419306545068
     },
     "commanded_tilt_rad": 0.0,
-    "rgb_path": "captured_data/snapshot_20260519_192643_rgb.jpg",
-    "depth_path": "captured_data/snapshot_20260519_192643_depth.png",
+    "rgb_path": "captured_data/snapshot_20260520_183137_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260520_183137_depth.png",
     "ply_path": "output_scan/scan_0001.ply",
     "n_before": 0,
-    "n_after": 24357,
-    "new_points": 24357,
+    "n_after": 14312,
+    "new_points": 14312,
     "gain_pct": 100.0,
     "overlap_rate": 0.0
   },
   {
     "capture_idx": 2,
     "command": "go",
-    "timestamp": "2026-05-19T19:27:20.980592",
+    "timestamp": "2026-05-20T18:32:53.436455",
     "translation": [
-      -0.19614070179391135,
-      0.022980035722492388,
-      1.247155283693101
+      0.21252721869938168,
+      -0.04033963647877331,
+      1.3924822913875545
     ],
     "quaternion": [
-      -0.48468970605381123,
-      0.5271222304363808,
-      -0.5156782913997954,
-      0.4704189014104694
+      -0.48484587658205514,
+      0.5273372467335938,
+      -0.5155055296593448,
+      0.47020628777106965
     ],
     "pose_source": "fk",
     "head_joints": {
@@ -50,13 +50,13 @@
       "head_2": -0.014653419306545068
     },
     "commanded_tilt_rad": 0.0,
-    "rgb_path": "captured_data/snapshot_20260519_192718_rgb.jpg",
-    "depth_path": "captured_data/snapshot_20260519_192718_depth.png",
+    "rgb_path": "captured_data/snapshot_20260520_183251_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260520_183251_depth.png",
     "ply_path": "output_scan/scan_0002.ply",
-    "n_before": 24357,
-    "n_after": 38480,
-    "new_points": 14123,
-    "gain_pct": 57.98333128053537,
-    "overlap_rate": 0.42016668719464634
+    "n_before": 14312,
+    "n_after": 89812,
+    "new_points": 75500,
+    "gain_pct": 527.5293460033538,
+    "overlap_rate": 0.0
   }
 ]

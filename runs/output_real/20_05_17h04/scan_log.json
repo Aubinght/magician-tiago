@@ -1,0 +1,86 @@
+[
+  {
+    "translation": [
+      0.21304817497364364,
+      0.07392923782689036,
+      1.3919672314607139
+    ],
+    "quaternion": [
+      -0.5216422125439842,
+      0.49058267301951425,
+      -0.480203840695217,
+      0.5065790307610528
+    ],
+    "rgb_path": "captured_data/snapshot_20260520_170501_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260520_170501_depth.png",
+    "head_joints": {
+      "head_1": 0.1482758268392308,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": null
+  },
+  {
+    "translation": [
+      0.6212041437825373,
+      -1.2455208374635667,
+      1.3919672314607139
+    ],
+    "quaternion": [
+      -0.5168575948895864,
+      0.49562100800884884,
+      -0.4850965081023812,
+      0.5018958266932704
+    ],
+    "rgb_path": "captured_data/snapshot_20260520_170535_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260520_170535_depth.png",
+    "head_joints": {
+      "head_1": 0.0008304116307500387,
+      "head_2": -0.01618930904830007
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      0.6705133369590379,
+      -1.1973779489710246,
+      1.3919672314607139
+    ],
+    "quaternion": [
+      -0.6677524160228075,
+      0.258628435927797,
+      -0.2546700851037155,
+      0.6498932149041958
+    ],
+    "rgb_path": "captured_data/snapshot_20260520_170702_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260520_170702_depth.png",
+    "head_joints": {
+      "head_1": 0.0008304116307500387,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      0.6128429181219354,
+      -1.2313154666952568,
+      1.3919672314607139
+    ],
+    "quaternion": [
+      -0.7159839417363576,
+      -0.012204595463300848,
+      0.00913777681672997,
+      0.6979502446880385
+    ],
+    "rgb_path": "captured_data/snapshot_20260520_170813_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260520_170813_depth.png",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  }
+]
