@@ -420,7 +420,7 @@ def main():
             output_dir         = args.output_dir,
         )
 
-    coverage_evolution, X_cam_history, V_cam_history, full_pc, _, _ = results
+    coverage_evolution, X_cam_history, V_cam_history, full_pc, _, _, run_stats = results
 
     # ── Rapport ───────────────────────────────────────────────────────────────
     print("\n" + "="*60)

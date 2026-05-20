@@ -87,6 +87,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import math
 import sys
+import time
 import torch
 from macarons.utility.macarons_utils import *          # fill_surface_scene, get_camera_RT, …
 from macarons.utility.magician_utils import *           # line_segment_*, …
@@ -170,9 +171,9 @@ def compute_magician_trajectory_tiago(
 
     Returns
     -------
-    Même tuple que compute_magician_trajectory :
+    Même tuple que compute_magician_trajectory + run_stats :
         (coverage_evolution, X_cam_history, V_cam_history,
-         full_pc, full_pc_colors, full_pc_idx)
+         full_pc, full_pc_colors, full_pc_idx, run_stats)
     """
 
     # ── Validation des arguments TIAGo ────────────────────────────────────────
@@ -203,6 +204,15 @@ def compute_magician_trajectory_tiago(
     pose_i = 0
     _skipped_poses: set = set()    # indices skippés via [s] ou navigation échouée
     _failed_base_keys: set = set() # bases (X,Y,azim) inaccessibles → tous tilts exclus
+
+    # ── Stats de run (métriques niveau 1) ────────────────────────────────────
+    _t_run_start         = time.perf_counter()
+    _t_nav_list: list    = []     # durée navigation par pose réussie (s)
+    _t_capture_list: list= []     # durée capture (appel capture_fn) par pose réussie (s)
+    _t_beam_list: list   = []     # durée beam search par itération (s)
+    _n_nav_success       = 0
+    _n_nav_failed        = 0
+    _n_skipped_interactive = 0
 
     def _pose_key(idx) -> tuple:
         if hasattr(idx, 'cpu'):
@@ -505,6 +515,7 @@ def compute_magician_trajectory_tiago(
         print(f"historical: {novelty_values.sum().item()}/{n_points}")
 
         # ── Beam Search ───────────────────────────────────────────────────────
+        _t_beam_start    = time.perf_counter()
         remaining_steps  = params.n_poses_in_trajectory + 1 - history_length
         print(f"Beam search remain: {remaining_steps} steps")
 
@@ -633,6 +644,8 @@ def compute_magician_trajectory_tiago(
                 f"from {len(all_candidates)} candidates"
             )
 
+        _t_beam_list.append(time.perf_counter() - _t_beam_start)
+
         if not beams:
             print("No valid trajectory found!")
             break
@@ -673,6 +686,7 @@ def compute_magician_trajectory_tiago(
                         break
                     elif ans == 's':
                         _skipped_poses.add(_pose_key(next_idx))
+                        _n_skipped_interactive += 1
                         print(f"[MAGICIAN] Pose {next_idx} passée (exclue pour ce run).")
                         pose_i += 1
                         break
@@ -702,9 +716,13 @@ def compute_magician_trajectory_tiago(
                 if ans == 's':
                     continue
 
+            _t_nav_start = time.perf_counter()
             success = bridge.execute_goal(tuple(next_pose.cpu().numpy()))
+            _t_nav_elapsed = time.perf_counter() - _t_nav_start
 
             if success:
+                _n_nav_success += 1
+                _t_nav_list.append(_t_nav_elapsed)
                 camera.update_camera(next_idx)
 
                 if _use_real_capture:
@@ -713,7 +731,9 @@ def compute_magician_trajectory_tiago(
                         if bridge.last_goal is not None
                         else None
                     )
+                    _t_cap_start = time.perf_counter()
                     result = capture_fn(head_tilt_rad=head_tilt)
+                    _t_capture_list.append(time.perf_counter() - _t_cap_start)
                     if result is not None:
                         from tiago_integration.frame_integration import integrate_capture
                         _current_pt = integrate_capture(
@@ -735,6 +755,7 @@ def compute_magician_trajectory_tiago(
                             "réutilisation de la frame précédente."
                         )
             else:
+                _n_nav_failed += 1
                 pose_arr = tuple(next_pose.cpu().numpy())
                 _skipped_poses.add(_pose_key(next_idx))
                 bk = _base_key(pose_arr)
@@ -758,6 +779,27 @@ def compute_magician_trajectory_tiago(
     # ── Résultat ──────────────────────────────────────────────────────────────
     print("Coverage Evolution:", coverage_evolution)
 
+    def _stats_summary(lst):
+        if not lst:
+            return {'n': 0, 'mean_s': None, 'min_s': None, 'max_s': None, 'total_s': None}
+        return {
+            'n'      : len(lst),
+            'mean_s' : round(sum(lst) / len(lst), 2),
+            'min_s'  : round(min(lst), 2),
+            'max_s'  : round(max(lst), 2),
+            'total_s': round(sum(lst), 2),
+        }
+
+    run_stats = {
+        'n_nav_success'         : _n_nav_success,
+        'n_nav_failed'          : _n_nav_failed,
+        'n_skipped_interactive' : _n_skipped_interactive,
+        'nav_time'              : _stats_summary(_t_nav_list),
+        'capture_time'          : _stats_summary(_t_capture_list),
+        'beam_search_time'      : _stats_summary(_t_beam_list),
+        'total_compute_s'       : round(time.perf_counter() - _t_run_start, 1),
+    }
+
     return (
         coverage_evolution,
         camera.X_cam_history,
@@ -765,4 +807,5 @@ def compute_magician_trajectory_tiago(
         full_pc,
         full_pc_colors,
         full_pc_idx,
+        run_stats,
     )
