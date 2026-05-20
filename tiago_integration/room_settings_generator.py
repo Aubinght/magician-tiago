@@ -80,7 +80,7 @@ WALL_MARGIN_M: float = 0.5
 
 # --- Caméra ---
 # TODO : mesurer via : rosrun tf tf_echo /map /xtion_depth_optical_frame  (composante z)
-# sh source /opt/pal/gallium/setup.bash && rosrun tf tf_echo /map /xtion_depth_optical_frame
+# sh source /opt/pal/gallium/setup.bash && rosrun tf tf_echo /base_footprint /xtion_depth_optical_frame
 CAMERA_HEIGHT_M: float = 1.393   # hauteur de la caméra au-dessus du sol (m)
 
 # Tolérance de hauteur de caméra (±, mètres) pour la grille de poses.

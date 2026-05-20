@@ -1,7 +1,19 @@
 
 Cause arret : coincé dans un oculoir un peu large tout de meme et tout deplacement echoue à la fin.
+-> implementation d'un fix le 20 05
 
 Question sur les deplacements de magician parfois des deplecments de mafician qui sont differents sont les memes pour tiago il ne boug epas et ca dit direction suess.
+
+
+
+	Valeur
+Mur gauche (X_mag+)	+2.67 m → nav max +2.17 m
+Mur droit (X_mag−)	−3.78 m → nav min −3.28 m
+Mur derrière (Z_mag−)	−5.24 m → nav min −4.74 m
+Mur devant (Z_mag+)	+5.06 m → nav max +4.56 m
+Start index	[2, 0, 5] — X_mag ≈ −0.55 m, Z_mag ≈ +0.43 m
+
+
 
 
 Beam search step 10/10
