@@ -41,10 +41,13 @@ tiago_integration/
 ├── depth_conversion.py               — png_depth_to_pt() : PNG uint16 → format .pt MAGICIAN
 ├── room_settings_generator.py        — Génère settings.json scène réelle
 ├── room_scan_manual.py               — Scan manuel REPL → scan_log.json
-└── RTAB_MAP_fusion/
-    ├── fusion_cicp.py                — *** pipeline de production Colored ICP ***
-    ├── test_tsdf_fusion_reel_RTABMAP.py
-    └── test_tsdf_fusion_reel_RTABMAP_colored_icp.py
+├── fusion_cicp.py                    — Prototype CICP (2 frames hardcodées, abandonné)
+└── experiments/                      — Scripts de test abandonnés (CICP, TSDF initial)
+    ├── test_tsdf_fusion_reel_RTABMAP          — test TSDF avec poses RTAB-Map
+    ├── test_tsdf_fusion_reel_RTABMAP_colored_icp.py
+    ├── test_tsdf_fusion.py
+    ├── test_tsdf_fusion_reeles
+    └── results/                      — PLY produits lors des expériences
 
 tiago_commandes/
 ├── main.py                           — REPL principal (SSH + commandes interactives)
@@ -284,7 +287,7 @@ Calibration via `calibration_wizard.py`. Relancer si : config matérielle modifi
 
 ---
 
-## 7. Pipeline de fusion — fusion_cicp.py (production)
+## 7. Pipeline de fusion — fusion_cicp.py (prototype abandonné)
 
 ```
 Poses RTAB-Map (translation + quaternion)
