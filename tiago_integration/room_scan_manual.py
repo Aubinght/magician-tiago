@@ -80,6 +80,7 @@ from telecommande.capture_rgbd_pose import capture_rgbd_with_pose_fk
 from telecommande.goto_safe import goto_safe
 from telecommande.set_pose import set_pose
 from telecommande.get_current_pose import get_current_pose
+from telecommande.move_base import move as _move_base
 from magician_bridge import navigate_to, set_head_tilt, head_capture_context
 from tiago_integration.tsdf_fusion import TSDFFusion
 from tiago_integration.rtabmap_pose import RtabmapPoseWrapper
@@ -777,15 +778,29 @@ def _print_merge(result: dict) -> None:
 
 _HELP = """
 Commandes disponibles :
-  capture                                       — capture à la position courante et intègre
+
+  --- Déplacement direct (sans capture automatique) ---
+  fwd <dist_m> [speed_m/s]                     — avance en ligne droite (défaut 0.1 m/s)
+  bwd <dist_m> [speed_m/s]                     — recule en ligne droite (défaut 0.1 m/s)
+  turn <angle_deg> [speed_deg/s]               — tourne sur place : + = gauche, - = droite (défaut 17 °/s)
+  stop                                          — ARRÊT D'URGENCE : stoppe immédiatement
+
+  --- Capture ---
+  capture                                       — capture à la position courante et intègre dans le TSDF
+
+  --- Navigation autonome (navigue + capture automatique) ---
   go  <x> <y> [theta_deg] [head_tilt_deg]      — navigue vers (x, y, θ°), incline la tête puis capture
   gos <x> <y> [theta_deg] [dist_m] [tilt_deg]  — idem go, avec détection de collision
                                                    (annule si obstacle < dist_m, défaut 0.15 m)
+
+  --- Carte / localisation ---
   pose <x> <y> [theta_deg]                     — recale la position AMCL sur la carte (sans bouger)
   where                                         — affiche la position courante dans la carte
+
+  --- Diagnostic / outillage ---
   diag                                          — diagnostic ROS : nœuds actifs + logs WARN/ERROR (3 s)
-  services                                      — liste les services/nœuds ROS liés à head/gaze/neck/safety (pour identifier disable_gaze)
-  recover                                       — réinitialise les contrôleurs moteurs (torso, arm…) sans redémarrer
+  services                                      — liste les services/nœuds ROS liés à head/gaze/neck/safety
+  recover                                       — réinitialise les contrôleurs moteurs (torso, arm…)
   icp [on|off]                                  — active/désactive le raffinement Colored ICP entre captures
   save [fichier.ply]                            — sauvegarde le nuage coloré final
   view                                          — ouvre la visu Open3D interactive
@@ -793,9 +808,10 @@ Commandes disponibles :
   help                                          — cette aide
   quit | exit                                   — quitter proprement
 
-Coordonnées x, y en mètres dans le frame ROS 'map'.
-theta_deg en degrés (0 = regarder vers +x ROS).
-head_tilt_deg en degrés (0 = neutre, positif = vers le bas — défaut 0).
+Notes :
+  fwd/bwd/turn déplacent le robot sans capturer — tapez 'capture' quand la position vous convient.
+  Coordonnées go/gos : x, y en mètres dans le frame ROS 'map', theta en degrés.
+  head_tilt_deg : 0 = neutre, positif = vers le haut (convention head_2_joint TIAGo natif).
 """
 
 
@@ -894,6 +910,58 @@ def run_repl(scanner: RoomScanner) -> None:
             scanner.navigate_and_capture_safe(x, y, theta, safe_dist, head_tilt)
             if scanner.history:
                 _print_merge(scanner.history[-1])
+        elif cmd in ("fwd", "forward"):
+            if len(parts) < 2:
+                print("  Usage: fwd <dist_m> [speed_m/s]  (défaut speed=0.1 m/s)")
+                continue
+            try:
+                dist  = float(parts[1])
+                speed = float(parts[2]) if len(parts) > 2 else 0.1
+            except ValueError:
+                print("  Valeurs invalides — dist et speed doivent être des nombres.")
+                continue
+            if dist <= 0 or speed <= 0:
+                print("  dist et speed doivent être > 0.")
+                continue
+            duration = dist / speed
+            print(f"[Scanner] Avance {dist:.2f} m à {speed:.2f} m/s ({duration:.1f} s)...")
+            _move_base(scanner.client, speed, 0.0, duration)
+        elif cmd in ("bwd", "backward"):
+            if len(parts) < 2:
+                print("  Usage: bwd <dist_m> [speed_m/s]  (défaut speed=0.1 m/s)")
+                continue
+            try:
+                dist  = float(parts[1])
+                speed = float(parts[2]) if len(parts) > 2 else 0.1
+            except ValueError:
+                print("  Valeurs invalides — dist et speed doivent être des nombres.")
+                continue
+            if dist <= 0 or speed <= 0:
+                print("  dist et speed doivent être > 0.")
+                continue
+            duration = dist / speed
+            print(f"[Scanner] Recule {dist:.2f} m à {speed:.2f} m/s ({duration:.1f} s)...")
+            _move_base(scanner.client, -speed, 0.0, duration)
+        elif cmd == "turn":
+            if len(parts) < 2:
+                print("  Usage: turn <angle_deg> [speed_deg/s]  (+ = gauche, - = droite, défaut speed=17 °/s)")
+                continue
+            try:
+                angle_deg = float(parts[1])
+                speed_deg = float(parts[2]) if len(parts) > 2 else 17.2
+            except ValueError:
+                print("  Valeurs invalides — angle et speed doivent être des nombres.")
+                continue
+            if abs(angle_deg) < 0.01 or speed_deg <= 0:
+                print("  angle doit être non nul et speed > 0.")
+                continue
+            angle_rad = math.radians(angle_deg)
+            speed_rad = math.radians(speed_deg)
+            duration  = abs(angle_rad) / speed_rad
+            direction = "gauche" if angle_rad > 0 else "droite"
+            sign      = 1 if angle_rad > 0 else -1
+            print(f"[Scanner] Tourne {angle_deg:+.1f}° ({direction}) à {speed_deg:.1f}°/s ({duration:.1f} s)...")
+            _move_base(scanner.client, 0.0, sign * speed_rad, duration)
         elif cmd == "where":
             scanner.print_pose()
         elif cmd == "diag":
