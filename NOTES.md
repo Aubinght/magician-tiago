@@ -14,12 +14,12 @@
 | **1** | [Vue d'ensemble](#1-vue-densemble-du-projet) | Contexte |
 | **2** | [Structure dossiers](#2-intégration-tiago--vue-densemble) | Référence |
 | **3** | [État maillons + commandes](#3-état-des-maillons-2026-05-19) | 🔴 Actif |
-| **4** | [Maillons 1 & 2 — bridge](#4-maillons-1--2--magician_bridgepy) | Référence technique |
-| **4b** | [Maillon 4 — capture réelle](#4b-maillon-4--capture-réelle-dans-la-boucle-magician-2026-05-16) | Référence technique |
+| **4** | [Maillons 1 & 2 — bridge](#4-maillons-1--2--magician_bridgepy) | Référence → `docs/` |
+| **4b** | [Maillon 4 — capture réelle](#4b-maillon-4--capture-réelle-dans-la-boucle-magician-2026-05-16) | Référence → `docs/` |
 | **5** | [Constantes calibrées](#5-constantes-calibrées-2026-05-13--sur-tiago-réel) | Référence |
 | **6** | [Caméra](#6-caméra) | Référence |
 | **7** | [CICP abandonné](#7-pipeline-cicp--archivé) | Archive → `docs/` |
-| **8** | [Capture FK](#8-capture-fk--capture_rgbd_with_pose_fk) | Référence technique |
+| **8** | [Capture FK](#8-capture-fk--capture_rgbd_with_pose_fk) | Référence → `docs/` |
 | **9** | [Navigation](#9-navigation--précision-et-problèmes) | 🔴 Actif |
 | **9b** | [Bug beam search — pose dupliquée](#9b-bug-beam-search--pose-dupliquée-2026-05-21) | Correctif |
 | **10** | [Services autonomes TIAGo](#10-services-autonomes-tiago--état-2026-05-19) | Référence |
@@ -68,37 +68,22 @@ Le projet adapte MAGICIAN pour un robot TIAGo réel. Le code MAGICIAN original n
 
 ```
 tiago_integration/
-├── __init__.py                       — Exports publics du package
-├── magician_planning_tiago.py        — compute_magician_trajectory_tiago (drop-in)
-│                                       Maillon 4 complet (2026-05-16)
-├── capture_provider.py               — CaptureResult, CaptureFn, CameraIntrinsics,
-│                                       RobotCaptureProvider, ScanLogCaptureProvider
+├── magician_planning_tiago.py        — compute_magician_trajectory_tiago (drop-in, maillon 4)
+├── capture_provider.py               — CaptureResult, RobotCaptureProvider, ScanLogCaptureProvider
 ├── frame_integration.py              — integrate_capture() : CaptureResult → TSDF + .pt
 ├── testing.py                        — FakeNavigationBridge (dry run / CI)
 ├── tsdf_fusion.py                    — TSDFFusion (GPU/CPU), voxel_deduplicate
 ├── rtabmap_pose.py                   — RtabmapPoseWrapper (TF → extrinsèque 4×4 + R/T PyTorch3D)
 ├── depth_conversion.py               — png_depth_to_pt() : PNG uint16 → format .pt MAGICIAN
-├── room_settings_generator.py        — Génère settings.json scène réelle
 ├── room_scan_manual.py               — Scan manuel REPL → scan_log.json
-├── fusion_cicp.py                    — Prototype CICP (abandonné — voir docs/cicp_pipeline.md)
-└── experiments/                      — Scripts de test abandonnés (CICP, TSDF initial)
+├── run_dry_run.py                    — Dry run complet (FakeNavigationBridge + ScanLog)
+└── run_real.py                       — *** Boucle MAGICIAN sur robot réel (2026-05-19) ***
 
 tiago_commandes/
 ├── main.py                           — REPL principal (SSH + commandes interactives)
-├── magician_bridge.py                — Maillons 1 et 2 (navigate_to, conversion goal,
-│                                       MagicianTiagoBridge avec last_goal)
+├── magician_bridge.py                — Maillons 1 & 2, MagicianTiagoBridge, head_capture_context
 ├── calibration_wizard.py             — Wizard interactif de calibration
-├── tiago_controller/
-│   ├── client.py                     — TiagoClient (SSH/SFTP via paramiko)
-│   ├── exploration/
-│   │   ├── movement.py               — MovementController (cmd_vel, goto_safe, set_pose)
-│   │   └── exploration.py            — ExplorationManager
-│   └── perception/
-│       ├── camera.py                 — CameraInterface
-│       ├── capture_pose.py           — capture_rgbd_with_pose() (legacy)
-│       └── perception.py             — SceneReconstructor (placeholder)
-└── telecommande/
-    └── capture_rgbd_pose.py          — capture_rgbd_with_pose_fk() ← méthode par défaut
+└── telecommande/capture_rgbd_pose.py — capture_rgbd_with_pose_fk() ← méthode par défaut
 
 tools/
 ├── make_mesh_from_scan.py            — Mesh Poisson depuis scan_final.ply
@@ -106,12 +91,7 @@ tools/
 ├── correct_and_refuse.py             — Correction poses par détection sol + re-fusion
 └── generate_video.py
 
-tiago_integration/run_dry_run.py      — Dry run complet (FakeNavigationBridge + ScanLog)
-tiago_integration/run_real.py         — *** Boucle MAGICIAN sur robot réel (2026-05-19) ***
-
-data/scenes/tiago_room/
-├── settings.json                     — Bornes pièce (4×2.5×6 m), grilles, start pos
-├── occupied_pose.pt                  — 70 poses, toutes libres
+data/scenes/tiago_room/settings.json          — Bornes pièce (4×2.5×6 m), grilles, start pos
 configs/test/test_tiago_room_config.json
 ```
 
@@ -176,25 +156,17 @@ head_tilt    = HEAD_TILT_SIGN × deg2rad(elev_deg)  # HEAD_TILT_SIGN = -1
 ```
 
 ### `MagicianTiagoBridge(client)`
-Agrège les fonctions. `bridge.execute_goal(magician_pose)` → **navigation seule** (plus de set_head_tilt ici depuis 2026-05-19).
+Agrège les fonctions. `bridge.execute_goal(magician_pose)` → **navigation seule**.
 
-La commande tête est désormais gérée par `head_capture_context` au moment de la capture.
+**Attribut `last_goal`** : après chaque `execute_goal()`, `bridge.last_goal` contient le `TiagoGoal` exécuté → permet de récupérer `head_tilt_rad` pour la capture suivante.
 
-**Attribut `last_goal`** (ajouté 2026-05-16) : après chaque `execute_goal()`, `bridge.last_goal` contient le `TiagoGoal` exécuté. Permet à `compute_magician_trajectory_tiago` de récupérer `head_tilt_rad` pour le gate de stabilisation de la capture suivante.
-
-### `head_capture_context(client, tilt_rad, pan_rad=0.0)` — context manager (2026-05-19)
-Séquence atomique disable → set_head_tilt → capture → retour neutre → restart :
+### `head_capture_context(client, tilt_rad, pan_rad=0.0)` — context manager
+Séquence atomique : disable head_manager → set_head_tilt → capture → retour neutre → restart.
 ```python
 with head_capture_context(client, tilt_rad):
     result = capture_and_integrate(...)
 ```
-Interne :
-1. `_pal_startup_call(client, "stop", "head_manager")` — désactive via rosservice call
-2. `set_head_tilt(tilt_rad)` — commande la tête
-3. `yield` — capture
-4. `[finally]` `set_head_tilt(0.0)` → tête revient à 0°, puis `_pal_startup_call(..., "start", ...)`
-
-Utilisé dans `room_scan_manual.py` (navigate_and_capture + navigate_and_capture_safe) et `RobotCaptureProvider.__call__()`.
+→ Détails internes + raison du disable/restart : [docs/bridge_magician_tiago.md](docs/bridge_magician_tiago.md)
 
 ---
 
@@ -225,45 +197,11 @@ ITÉRATION i
       integrate_capture()  → frame_i+1.pt         ← prête pour itération i+1
 ```
 
-### Modules et rôles
+Mode simulation (inchangé) : quand `bridge=None` ou `capture_fn=None` → `process_simulation_frame()` (identique à l'original).
 
-| Module | Classe / Fonction | Rôle |
-|---|---|---|
-| `capture_provider.py` | `CaptureResult` | TypedDict : translation, quaternion, rgb_path, depth_path, head_joints, pose_source |
-| `capture_provider.py` | `CaptureFn` | Protocol (callable) que doit respecter tout provider |
-| `capture_provider.py` | `CameraIntrinsics` | Dataclass intrinsèques Orbbec Astra S (fx=521.82, fy=521.83, cx=331.75, cy=236.73) |
-| `capture_provider.py` | `RobotCaptureProvider` | Production : wraps `capture_rgbd_with_pose_fk()` |
-| `capture_provider.py` | `ScanLogCaptureProvider` | Dry run : replay séquentiel depuis `scan_log.json` |
-| `frame_integration.py` | `integrate_capture()` | CaptureResult → `TSDFFusion.integrate()` + `png_depth_to_pt()` → .pt path |
-| `testing.py` | `FakeNavigationBridge` | Test double : `execute_goal()` retourne True sans SSH, expose `last_goal` |
-| `rtabmap_pose.py` | `get_pytorch3d_RT(device)` | Extrait R (1,3,3) et T (1,3) en convention PyTorch3D depuis translation+quaternion |
+Sans mesh GT : `current_cov = n_poses_visitées / total_poses_grille` (proxy mécanique).
 
-### Convention PyTorch3D pour R, T
-
-PyTorch3D utilise la convention row-vector : `X_view = X_world @ R + T`.
-Donc `R = R_wc` (rotation caméra→monde = `cam_in_world[:3,:3]`) et `T = extrinsic[:3,3]` (= `–R_cw @ position_monde`).
-
-```python
-cam_in_world = pose_to_matrix(translation, quaternion)
-extrinsic    = invert_transform(cam_in_world)
-R_pytorch3d  = cam_in_world[:3, :3]   # R_wc
-T_pytorch3d  = extrinsic[:3, 3]       # –R_cw @ t_world
-```
-
-### Mode simulation (inchangé)
-
-Quand `bridge=None` ou `capture_fn=None`, la boucle est **identique à l'originale** :
-`process_simulation_frame()` → `load_current_frame_perfect_depth()` + `camera.capture_image(mesh)`.
-
-### Dry run validé (2026-05-19)
-
-**Validé :** conversion PNG→.pt, boucle capture complète, resize 480×640→256×456, beam search sur données réelles, goals dans le bon espace de coordonnées.
-
-**Non validé (nécessite le robot réel) :** cohérence géographique des goals, qualité poses R/T, comportement sur obstacle.
-
-### Coverage metric
-
-Sans mesh GT : `current_cov = n_poses_visitées / total_poses_grille` — proxy mécanique, pas une mesure de volume 3D.
+→ Modules et rôles, convention PyTorch3D R/T, état de validation : [docs/maillon4_capture_architecture.md](docs/maillon4_capture_architecture.md)
 
 ---
 
@@ -326,20 +264,8 @@ Remplace `capture_rgbd_with_pose()` comme méthode par défaut dans `RoomScanner
 - `room_scan_manual` : `head_tilt_deg` positif = vers le haut (convention TIAGo native)
 - Le neutre réel du robot : head_2 ≈ −0.015 rad (pas exactement 0)
 
-### Translation FK avec head tilt — RÉÉVALUÉ 2026-05-21
-
-Expérimentation 2026-05-19 sur position fixe, yaw=0° :
-- tilt=+40° : position caméra x=0.145 m ; tilt=0° : x=0.242 m → décalage ~10 cm en X
-
-**Analyse géométrique (2026-05-21) :** à partir des 86 frames du scan 20/05_18h33, en comparant les paires de frames à même position base avec tilt différent :
-- ΔZ(tilt=+30°) = +3.7 cm, ΔZ(tilt=−30°) = −5.7 cm (mesures cohérentes sur ~10 paires)
-- Résolution du système → axe head_2_joint à **9.4 cm devant** et **7.5 cm sous** la caméra
-- Prédiction géométrique pour tilt=+30° : Δforward=5.0 cm, Δup=3.7 cm → **correspond aux observations**
-- Prédiction pour tilt=+40° : Δforward≈7 cm (pas 2-3 cm comme estimé initialement)
-
-**Conclusion :** le FK semble **géométriquement correct** — la caméra se déplace physiquement quand la tête tourne autour d'un axe décalé de 9-10 cm. La "translation excessive" initialement supposée était une mauvaise estimation des valeurs attendues. Le TSDF reçoit la vraie pose 6DOF à chaque frame et devrait correctement merger les frames avec et sans tilt.
-
-L'expérience des 10 cm (2026-05-19) incluait peut-être un drift AMCL entre les deux captures (navigations distinctes). À re-vérifier sur position fixe + captures tilt=0°/30°/−30° sans navigation intermédiaire.
+**FK translation réévalué (2026-05-21) :** déplacement physique caméra (~9-10 cm) quand la tête tourne → comportement géométriquement correct, pas une erreur FK. À re-vérifier sur position fixe sans navigation intermédiaire.
+→ Analyse complète : [docs/capture_fk.md](docs/capture_fk.md)
 
 **Workaround conservé par précaution :** `refusion_hires.py --max-tilt-deg 10` (comparaison sans tilt = même qualité, couverture moindre — voir section 11b).
 
@@ -445,8 +371,8 @@ python3 tools/make_mesh_from_scan.py \
 **`tools/refusion_hires.py`** — Re-fusion TSDF haute résolution
 ```bash
 python3 tools/refusion_hires.py scan_log.json \
-  --voxel 0.01 --depth-max 3.0 --mask-rows 62 128 --no-mesh --no-view
-# Options : --voxel | --depth-max | --mask-rows R1 R2 | --max-tilt-deg | --max-frames N | --no-mesh | --no-view
+  --voxel 0.01 --depth-max 3.0 --mask-rows 50 128 --mask-rows-2 0 15 --no-mesh --no-view
+# Options : --voxel | --depth-max | --mask-rows R1 R2 | --mask-rows-2 R1 R2 | --max-tilt-deg | --max-frames N | --no-mesh | --no-view
 ```
 
 **`tools/correct_and_refuse.py`** — Correction poses par détection sol + re-fusion
@@ -460,21 +386,27 @@ conda activate cloudspace && python tools/correct_and_refuse.py output_scan/scan
 
 ## 11b. Qualité reconstruction — résumé
 
-**Commande optimale (validée 2026-05-21) :**
+**Commande optimale (validée 2026-05-21, double masque 2026-05-21) :**
 ```bash
 # Nuage
 python3 tools/refusion_hires.py scan_log.json \
-  --voxel 0.01 --depth-max 3.0 --mask-rows 62 128 --no-mesh --no-view
+  --voxel 0.01 --depth-max 3.0 --mask-rows 50 128 --mask-rows-2 0 15 --no-mesh --no-view
 # Mesh
 python3 tools/make_mesh_from_scan.py \
-  scan_final_hires_v01cm_dmax30dm_norows62-128.ply \
+  scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15.ply \
   --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view --output mesh.ply
 ```
 
-**Artefact barre IR Orbbec Astra S :**
-~65 lignes horizontales (pleine largeur, y≈64–122, position variable) avec profondeur faussement plate (1–3 m). Artefact matériel IR structuré.
-- Post-traitement : `--mask-rows 62 128` dans `refusion_hires.py`
-- **Temps réel (MAGICIAN) : corrigé dans `process_real_frame()` (2026-05-21)** — `mask[:, 62:128, :, :] = False` avant resize. Sans ce correctif : ~38 000 faux points/frame polluent `covered_scene`, `surface_scene` et SconeOcc → beam search biaisé vers les zones "derrière" la barre.
+**Artefact barre IR Orbbec Astra S — deux zones distinctes (analyse view_annotations, 2026-05-21) :**
+
+| Zone | Lignes | Caractéristiques | Masque |
+|---|---|---|---|
+| **Bande top** | y = 0–15 | Fine, pleine largeur, présente ~7% des frames (tilt=+30° et certains tilt=0°) | `--mask-rows-2 0 15` |
+| **Barre principale** | y = 50–128 | ~65–80 lignes, pleine largeur, présente dans ~90% des frames, variable en position | `--mask-rows 50 128` |
+
+Le masque précédent `62 128` était insuffisant : la barre démarre dès y≈52 sur plusieurs frames (notamment frame 62 / timestamp 192206, tilt=−30° — cas le plus sévère observé). Analyse frame-par-frame via `view_scan_frames.py` + `view_annotations.json`.
+
+- **Temps réel (MAGICIAN) : corrigé dans `process_real_frame()` (2026-05-21)** — `mask[:, 62:128, :, :] = False` avant resize. **À mettre à jour → `mask[:, 50:128]` + `mask[:, 0:15]`** pour aligner sur le nouveau standard.
 
 **Profondeur max MAGICIAN — alignée sur qualité Astra S (2026-05-21) :**
 `sensor_range` (default=70 u.=7m) **surchargé à 30 u.=3m** dans `test_tiago_room_config.json`.

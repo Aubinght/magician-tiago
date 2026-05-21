@@ -61,6 +61,7 @@ def refusion(log_path: Path, voxel: float, depth_max: float,
              max_frames: int | None = None,
              bilateral: bool = False,
              mask_rows: tuple | None = None,
+             mask_rows2: tuple | None = None,
              border_crop: int = 0) -> o3d.geometry.PointCloud:
     with open(log_path) as f:
         log = json.load(f)
@@ -102,6 +103,8 @@ def refusion(log_path: Path, voxel: float, depth_max: float,
             depth_m = np.where(mask_valid, depth_filtered, 0.0)
         if mask_rows is not None:
             depth_m[mask_rows[0]:mask_rows[1], :] = 0.0
+        if mask_rows2 is not None:
+            depth_m[mask_rows2[0]:mask_rows2[1], :] = 0.0
         if border_crop > 0:
             depth_m[:border_crop, :]  = 0
             depth_m[-border_crop:, :] = 0
@@ -167,7 +170,9 @@ def main() -> None:
     parser.add_argument("--max-frames",   type=int,   default=None, help="Limite aux N premières entrées du log (0-indexé, inclus)")
     parser.add_argument("--bilateral",    action="store_true",      help="Filtre bilatéral sur depth avant TSDF (σ_color=3cm, σ_space=5px) — réduit bruit capteur")
     parser.add_argument("--mask-rows",   type=int, nargs=2, metavar=("Y_MIN", "Y_MAX"), default=None,
-                        help="Masque les lignes [Y_MIN, Y_MAX) du depth (artefact barre horizontale capteur)")
+                        help="Masque les lignes [Y_MIN, Y_MAX) du depth (artefact barre principale)")
+    parser.add_argument("--mask-rows-2", type=int, nargs=2, metavar=("Y_MIN", "Y_MAX"), default=None,
+                        help="Second masque de lignes [Y_MIN, Y_MAX) du depth (ex: bande top 0 15)")
     parser.add_argument("--border-crop",   type=int,   default=0,    help="Rogne N pixels sur chaque bord de l'image depth (défaut: 0)")
     parser.add_argument("--no-mesh",      action="store_true",      help="Ne génère pas le mesh")
     parser.add_argument("--no-view",      action="store_true",      help="Pas de visu Open3D")
@@ -183,6 +188,8 @@ def main() -> None:
         suffix += "_bilateral"
     if args.mask_rows is not None:
         suffix += f"_norows{args.mask_rows[0]}-{args.mask_rows[1]}"
+    if args.mask_rows_2 is not None:
+        suffix += f"_norows{args.mask_rows_2[0]}-{args.mask_rows_2[1]}"
     if args.max_frames is not None:
         suffix += f"_f{args.max_frames:04d}"
     if args.max_tilt_deg is not None:
@@ -194,7 +201,7 @@ def main() -> None:
     pcd = refusion(log_path, voxel=args.voxel, depth_max=args.depth_max,
                    max_tilt_deg=args.max_tilt_deg, max_frames=args.max_frames,
                    bilateral=args.bilateral, mask_rows=args.mask_rows,
-                   border_crop=args.border_crop)
+                   mask_rows2=args.mask_rows_2, border_crop=args.border_crop)
 
     pcd_out = out_dir / f"scan_final_hires{suffix}.ply"
     o3d.io.write_point_cloud(str(pcd_out), pcd)
