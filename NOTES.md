@@ -478,10 +478,19 @@ python3 tools/make_mesh_from_scan.py \
 
 **Profondeur max MAGICIAN — alignée sur qualité Astra S (2026-05-21) :**
 `sensor_range` (default=70 u.=7m) **surchargé à 30 u.=3m** dans `test_tiago_room_config.json`.
-Même seuil que `--depth-max 3.0` du post-traitement : l'Astra S est trop bruyant au-delà de 3m.
-`run_real.py` et `run_dry_run.py` lisent `test_config.get('sensor_range', params.sensor_range)` — modifiable sans toucher au code.
+`run_real.py` et `run_dry_run.py` lisent `test_config.get('sensor_range', params.sensor_range)`.
 
-→ Analyse complète : [docs/depth_bar_artifact.md](docs/depth_bar_artifact.md)
+`sensor_range` affecte **uniquement** dans `_process_frame()` :
+- `compute_partial_point_cloud` → pixels depth > 3m exclus du `part_pc` → `covered_scene`, `surface_scene`, `full_pc` ne voient plus de mesures bruitées lointaines
+- `get_points_in_fov` → seuls les proxy points à < 3m de la caméra sont sélectionnés pour SconeOcc
+
+`sensor_range` **n'affecte PAS** :
+- **TSDF** (`TSDFFusion.integrate`) — pipeline indépendant, filtré par `--depth-max 3.0` en post-traitement
+- **`png_depth_to_pt`** — le fichier `.pt` conserve tous les pixels valides jusqu'à `zfar=75m`
+- **`get_signed_distance_to_depth_maps`** — la depth map complète est utilisée pour les distances signées des proxy points (déjà filtrés à < 3m) ; les pixels 3-7m présents dans la depth map sont inoffensifs dans ce contexte
+- **Beam search + rendu gaussien** — utilisent `camera.zfar` (75m), pas `sensor_range`
+
+→ Analyse complète artefacts : [docs/depth_bar_artifact.md](docs/depth_bar_artifact.md)
 
 Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 
