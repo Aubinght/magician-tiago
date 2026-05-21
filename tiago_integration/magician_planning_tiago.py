@@ -295,14 +295,14 @@ def compute_magician_trajectory_tiago(
         R     = frame['R'].to(device)      # (1, 3, 3)
         T     = frame['T'].to(device)      # (1, 3)
 
-        # Artefact barre IR Orbbec Astra S : ~65 lignes avec profondeur faussement
-        # plate (1–3 m), pleine largeur, position variable (y≈64–122 observé).
-        # En résolution native (H=480), masquer les lignes 62–127 couvre tous les
-        # cas avec marge. Sans ce masque, ~38 000 faux points par frame polluent
-        # covered_scene, surface_scene et SconeOcc → beam search biaisé.
+        # Artefact barre IR Orbbec Astra S — deux zones (résolution native H=480).
+        # Barre principale y=50–127 : ~65–80 lignes, présente ~90% des frames.
+        # Bande top y=0–14    : fine, présente ~7% des frames (tilt±30° surtout).
+        # Sans ce masque : faux points polluent covered_scene, surface_scene, SconeOcc.
         # → analyse complète : docs/depth_bar_artifact.md
         if depth.shape[1] == 480:
-            mask[:, 62:128, :, :] = False
+            mask[:, 50:128, :, :] = False
+            mask[:,  0: 15, :, :] = False
 
         tgt_h, tgt_w = params.image_height, params.image_width
         if depth.shape[1] != tgt_h or depth.shape[2] != tgt_w:
@@ -623,6 +623,8 @@ def compute_magician_trajectory_tiago(
                 current_loc     = X_current[0].cpu().numpy()
 
                 for row in valid_neighbors:
+                    if torch.equal(row, beam['current_pose_idx']):
+                        continue  # boundary clamping can produce self as neighbor
                     if _pose_key(row) in _skipped_poses:
                         continue
                     neighbor_pose, _ = camera.get_pose_from_idx(row)
