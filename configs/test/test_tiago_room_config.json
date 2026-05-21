@@ -15,5 +15,6 @@
   "torch_seed": 9,
   "lmdb_dir_name": "magician_lmdb_tiago",
   "beam_width": 10,
-  "beam_steps": 10
+  "beam_steps": 10,
+  "sensor_range": 30.0
 }

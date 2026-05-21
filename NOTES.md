@@ -21,6 +21,7 @@
 | **7** | [CICP abandonné](#7-pipeline-cicp--archivé) | Archive → `docs/` |
 | **8** | [Capture FK](#8-capture-fk--capture_rgbd_with_pose_fk) | Référence technique |
 | **9** | [Navigation](#9-navigation--précision-et-problèmes) | 🔴 Actif |
+| **9b** | [Bug beam search — pose dupliquée](#9b-bug-beam-search--pose-dupliquée-2026-05-21) | Correctif |
 | **10** | [Services autonomes TIAGo](#10-services-autonomes-tiago--état-2026-05-19) | Référence |
 | **11** | [Scripts post-traitement 3D](#11-scripts-post-traitement-3d-tools) | Référence |
 | **11b** | [Qualité reconstruction](#11b-qualité-reconstruction--résumé) | Résumé → `docs/` |
@@ -383,6 +384,16 @@ Scan> capture     ← yaw=-30°
 
 ---
 
+## 9b. Bug beam search — pose dupliquée (2026-05-21)
+
+Le beam search proposait deux fois de suite la même pose quand la pose courante est aux bords de la grille : le clamping de `get_neighboring_poses()` génère la pose courante comme son propre voisin, et le fallback visited de `get_valid_neighbors()` la retourne comme candidate.
+
+**Correctif :** un `torch.equal(row, beam['current_pose_idx'])` ajouté en tête de la boucle candidate dans `magician_planning_tiago.py`.
+
+→ Analyse complète : [docs/beam_search_duplicate_pose_bug.md](docs/beam_search_duplicate_pose_bug.md)
+
+---
+
 ## 10. Services autonomes TIAGo — état 2026-05-19
 
 ### Head manager — ⚠ PARTIELLEMENT RÉSOLU
@@ -464,6 +475,11 @@ python3 tools/make_mesh_from_scan.py \
 ~65 lignes horizontales (pleine largeur, y≈64–122, position variable) avec profondeur faussement plate (1–3 m). Artefact matériel IR structuré.
 - Post-traitement : `--mask-rows 62 128` dans `refusion_hires.py`
 - **Temps réel (MAGICIAN) : corrigé dans `process_real_frame()` (2026-05-21)** — `mask[:, 62:128, :, :] = False` avant resize. Sans ce correctif : ~38 000 faux points/frame polluent `covered_scene`, `surface_scene` et SconeOcc → beam search biaisé vers les zones "derrière" la barre.
+
+**Profondeur max MAGICIAN — alignée sur qualité Astra S (2026-05-21) :**
+`sensor_range` (default=70 u.=7m) **surchargé à 30 u.=3m** dans `test_tiago_room_config.json`.
+Même seuil que `--depth-max 3.0` du post-traitement : l'Astra S est trop bruyant au-delà de 3m.
+`run_real.py` et `run_dry_run.py` lisent `test_config.get('sensor_range', params.sensor_range)` — modifiable sans toucher au code.
 
 → Analyse complète : [docs/depth_bar_artifact.md](docs/depth_bar_artifact.md)
 
