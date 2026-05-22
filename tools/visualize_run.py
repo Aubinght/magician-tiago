@@ -150,10 +150,16 @@ def main():
                         help='Dossier du run (ex. Results_frames_magician/20/05_18h33/)')
     parser.add_argument('--frustum-step', type=int, default=5,
                         help='Affiche une flèche de direction tous les N frames (défaut: 5)')
+    parser.add_argument('--ply', default=None, metavar='PATH',
+                        help='PLY à charger à la place du fichier par défaut')
     parser.add_argument('--no-pointcloud', action='store_true',
                         help='Désactive le chargement du PLY')
+    parser.add_argument('--no-path', action='store_true',
+                        help='Désactive la trajectoire, les sphères et les flèches (nuage seul)')
     parser.add_argument('--no-arrows', action='store_true',
                         help='Désactive les flèches de direction optique')
+    parser.add_argument('--no-origin', action='store_true',
+                        help='Désactive le repère de l\'origine ROS (axes X/Y/Z)')
     parser.add_argument('--white-bg', action='store_true',
                         help='Fond blanc (défaut: noir)')
     parser.add_argument('--point-size', type=float, default=1.5,
@@ -163,7 +169,7 @@ def main():
     args = parser.parse_args()
 
     scan_log_path = os.path.join(args.run_dir, 'scan_log.json')
-    ply_path      = os.path.join(args.run_dir, PLY_FILENAME)
+    ply_path      = args.ply if args.ply else os.path.join(args.run_dir, PLY_FILENAME)
 
     if not os.path.exists(scan_log_path):
         sys.exit(f"[ERREUR] scan_log.json introuvable : {scan_log_path}")
@@ -185,15 +191,17 @@ def main():
             print(f"[WARN] PLY non trouvé, visualisation sans nuage : {ply_path}")
 
     # Trajectoire et positions
-    geoms.append(make_trajectory(positions))
-    geoms += make_spheres(positions)
+    if not args.no_path:
+        geoms.append(make_trajectory(positions))
+        geoms += make_spheres(positions)
 
     # Flèches de direction optique
-    if not args.no_arrows:
+    if not args.no_path and not args.no_arrows:
         geoms += make_optical_arrows(positions, rotations, step=args.frustum_step)
 
     # Repère de l'origine ROS map
-    geoms.append(o3d.geometry.TriangleMesh.create_coordinate_frame(size=0.4))
+    if not args.no_origin:
+        geoms.append(o3d.geometry.TriangleMesh.create_coordinate_frame(size=0.4))
 
     center = positions.mean(axis=0)
     print(f"Centre de la scène : x={center[0]:.2f}  y={center[1]:.2f}  z={center[2]:.2f}")
