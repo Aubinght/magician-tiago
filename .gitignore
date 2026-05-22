@@ -9,3 +9,9 @@ neuschwanstein/
 output_dry_run/
 # Gros nuages de points PLY (dépasse les limites GitHub >50 MB)
 Results_frames_magician/**/*hires_v01cm_dmax*.ply
+# Fichiers système macOS
+.DS_Store
+**/.DS_Store
+# Vidéos et fichiers binaires lourds
+output_scan/**/*.mp4
+output_raw/**/*.mp4
