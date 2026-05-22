@@ -80,7 +80,7 @@ for i in range(0, n, 4):
                 arrowprops=dict(arrowstyle='->', color='k', lw=0.7))
 
 ax.scatter([xs[0]],  [ys[0]],  c='lime',  s=120, marker='*', zorder=6, label='Départ')
-ax.scatter([xs[-1]], [ys[-1]], c='red',   s=120, marker='X', zorder=6, label='Fin (MANUEL)')
+ax.scatter([xs[-1]], [ys[-1]], c='red',   s=120, marker='X', zorder=6, label='Fin')
 
 ax.set_xlabel('x_ros = Z_mag/10  [m]')
 ax.set_ylabel('y_ros = X_mag/10  [m]')
