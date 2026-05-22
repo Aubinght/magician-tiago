@@ -7,3 +7,6 @@ scene_complete/
 # Large data directories — ne pas versionner
 neuschwanstein/
 output_dry_run/
+# Gros nuages de points PLY (dépasse les limites GitHub >50 MB)
+Results_frames_magician/**/*hires_v01cm_dmax*.ply
+Results_frames_magician/**/*hires_v02cm_dmax*.ply
