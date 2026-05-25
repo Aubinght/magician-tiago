@@ -46,8 +46,9 @@ tilt_up   = tilts >  0.1   # head2 > 0 → tête monte → elev_deg<0 (MAGICIAN 
 tilt_down = tilts < -0.1   # head2 < 0 → tête descend → elev_deg>0 (MAGICIAN regarde haut)
 tilt_flat = ~tilt_up & ~tilt_down
 
-fig, axes = plt.subplots(1, 3, figsize=(20, 7))
-fig.suptitle('TIAGo — MAGICIAN run 20/05/2026 18h33  (86 captures, 7 skips, frame 91 manuel)',
+fig, axes = plt.subplots(1, 3, figsize=(22, 7),
+                         gridspec_kw={'width_ratios': [2, 2.5, 1.4]})
+fig.suptitle('TIAGo — MAGICIAN run (86 captures, 7 skips)',
              fontsize=13, fontweight='bold')
 
 sm = ScalarMappable(cmap=cmap, norm=norm)
