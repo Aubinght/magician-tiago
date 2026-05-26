@@ -222,6 +222,8 @@ def setup_tiago_camera(
         save_dir_path        = training_frames_path,
     )
 
+    if isinstance(start_cam_idx, (list, tuple)):
+        start_cam_idx = torch.tensor(start_cam_idx, device=device, dtype=torch.long)
     camera.initialize_camera(start_cam_idx=start_cam_idx)
     # Ne pas appeler camera.capture_image(mesh) — la frame initiale vient de capture_fn.
 
