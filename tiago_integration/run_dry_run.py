@@ -311,6 +311,12 @@ def main():
         help="Si fourni, sauvegarde un PLY d'imagined gaussians à chaque step dans ce dossier.",
     )
     parser.add_argument(
+        "--sensor_range",
+        type=float,
+        default=None,
+        help="Surcharge sensor_range (MAGICIAN units, ex: 90=9m). Priorité sur la config JSON.",
+    )
+    parser.add_argument(
         "--replay_trajectory",
         default=None,
         help=(
@@ -345,6 +351,8 @@ def main():
     params.beam_width          = test_config.get('beam_width', 10)
     params.beam_steps          = test_config.get('beam_steps', 10)
     params.sensor_range        = test_config.get('sensor_range', params.sensor_range)
+    if args.sensor_range is not None:
+        params.sensor_range = args.sensor_range
     params.memory_dir_name     = "dry_run_memory"
 
     if args.n_poses is not None:
