@@ -308,6 +308,14 @@ def main():
         default=None,
         help="Si fourni, sauvegarde un PLY d'imagined gaussians à chaque step dans ce dossier.",
     )
+    parser.add_argument(
+        "--replay_trajectory",
+        default=None,
+        help=(
+            "JSON de trajectoire réelle (ex: Results_frames_magician/20/05_18h33/real_trajectory.json). "
+            "Force la caméra à suivre la séquence enregistrée au lieu du beam search."
+        ),
+    )
     args = parser.parse_args()
 
     # ── Paramètres ────────────────────────────────────────────────────────────
@@ -353,10 +361,30 @@ def main():
     settings          = scene_data['settings']
     occupied_pose_data= scene_data['occupied_pose_data']
 
+    # ── Chargement trajectoire replay (optionnel) ─────────────────────────────
+    replay_pose_sequence = None
+    if args.replay_trajectory is not None:
+        replay_path = (
+            args.replay_trajectory
+            if os.path.isabs(args.replay_trajectory)
+            else os.path.join(_ROOT, args.replay_trajectory)
+        )
+        with open(replay_path) as f:
+            replay_data = json.load(f)
+        replay_pose_sequence = replay_data["successful_navigations"]
+        print(f"[Replay] Trajectoire chargée : {len(replay_pose_sequence)} poses depuis {replay_path}")
+        # La pose de départ vient du JSON (liste 5D) sauf si --start_cam_idx la force
+        if args.start_cam_idx is None and "start_cam_idx" in replay_data:
+            start_cam_idx = replay_data["start_cam_idx"]  # liste 5D, acceptée par initialize_camera
+            print(f"[Replay] start_cam_idx depuis JSON : {start_cam_idx}")
+        else:
+            start_cam_idx = None  # résolu ci-dessous
+    else:
+        start_cam_idx = None
+
     start_cam_idx = (
-        args.start_cam_idx
-        if args.start_cam_idx is not None
-        else settings.camera.start_positions[0]
+        args.start_cam_idx if args.start_cam_idx is not None
+        else (start_cam_idx if start_cam_idx is not None else settings.camera.start_positions[0])
     )
     print(f"Start cam idx : {start_cam_idx}")
 
@@ -425,6 +453,7 @@ def main():
             camera_intrinsics       = intrinsics,
             output_dir              = args.output_dir,
             imagined_gaussians_dir  = args.imagined_gaussians_dir,
+            replay_pose_sequence    = replay_pose_sequence,
         )
 
     coverage_evolution, X_cam_history, V_cam_history, full_pc, _, _, run_stats = results

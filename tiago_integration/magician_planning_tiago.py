@@ -190,6 +190,7 @@ def compute_magician_trajectory_tiago(
     interactive: bool = True,
     live_viewer=None,
     imagined_gaussians_dir: Optional[str] = None,
+    replay_pose_sequence: Optional[list] = None,
 ):
     """
     Remplaçant drop-in de compute_magician_trajectory adapté pour TIAGo.
@@ -650,10 +651,25 @@ def compute_magician_trajectory_tiago(
                 pose_i, imagined_gaussians_dir,
             )
 
-        # ── Beam Search ───────────────────────────────────────────────────────
-        _t_beam_start    = time.perf_counter()
-        remaining_steps  = params.n_poses_in_trajectory + 1 - history_length
-        print(f"Beam search remain: {remaining_steps} steps")
+        # ── Mode replay : court-circuit le beam search ────────────────────────
+        if replay_pose_sequence is not None:
+            if pose_i >= len(replay_pose_sequence):
+                print(f"[Replay] Séquence épuisée à la pose {pose_i}. Fin.")
+                pose_i += 1
+                break
+            _replay_idx  = torch.tensor(replay_pose_sequence[pose_i], device=device, dtype=torch.long)
+            next_idx     = _replay_idx
+            next_pose, _ = camera.get_pose_from_idx(next_idx)
+            print(f"[Replay] step {pose_i:02d} → idx={replay_pose_sequence[pose_i]}")
+            _t_beam_start = time.perf_counter()
+            _skip_beam = True
+        else:
+            _t_beam_start = time.perf_counter()
+            _skip_beam = False
+
+        if not _skip_beam:
+            remaining_steps  = params.n_poses_in_trajectory + 1 - history_length
+            print(f"Beam search remain: {remaining_steps} steps")
 
         initial_pose_idx = camera.cam_idx
         beams = [{
@@ -665,133 +681,138 @@ def compute_magician_trajectory_tiago(
         }]
 
         beam_width = params.beam_width
-        for bs_i in range(params.beam_steps):
-            print(f"Beam search step {bs_i + 1}/{params.beam_steps}")
-            all_candidates = []
+        if not _skip_beam:
+            for bs_i in range(params.beam_steps):
+                print(f"Beam search step {bs_i + 1}/{params.beam_steps}")
+                all_candidates = []
 
-            for beam in beams:
-                neighbor_indices = camera.get_neighboring_poses(
-                    pose_idx=beam['current_pose_idx'],
-                )
-                valid_neighbors  = camera.get_valid_neighbors(
-                    neighbor_indices=neighbor_indices, mesh=mesh,
-                )
-
-                rendering_candidate = []
-                idx_candidate       = []
-
-                current_pose, _ = camera.get_pose_from_idx(beam['current_pose_idx'])
-                X_current, _, _ = camera.get_camera_parameters_from_pose(current_pose)
-                current_loc     = X_current[0].cpu().numpy()
-
-                for row in valid_neighbors:
-                    if torch.equal(row, beam['current_pose_idx']):
-                        continue  # boundary clamping can produce self as neighbor
-                    if _pose_key(row) in _skipped_poses:
-                        continue
-                    neighbor_pose, _ = camera.get_pose_from_idx(row)
-                    if _base_key(tuple(neighbor_pose.cpu().numpy())) in _failed_base_keys:
-                        continue
-                    X_neighbor, V_neighbor, fov_neighbor = (
-                        camera.get_camera_parameters_from_pose(neighbor_pose)
+                for beam in beams:
+                    neighbor_indices = camera.get_neighboring_poses(
+                        pose_idx=beam['current_pose_idx'],
                     )
-                    target_loc = X_neighbor[0].cpu().numpy()
-
-                    if bs_i == 0:
-                        # Filtrage par intersection mesh (ou pas d'intersector
-                        # en déploiement réel — on autorise toutes les poses,
-                        # MoveBase gère les obstacles physiques).
-                        if intersector is not None and line_segment_mesh_intersection(
-                            current_loc, target_loc, intersector
-                        ):
-                            continue
-                    else:
-                        if line_segment_intersects_point_cloud_region(
-                            filtered_X_world, X_current[0], X_neighbor[0],
-                        ):
-                            continue
-
-                    rendering_candidate.append(fov_neighbor)
-                    idx_candidate.append(row)
-
-                if not rendering_candidate:
-                    continue
-
-                for j, pose_idx in enumerate(idx_candidate):
-                    fov_camera        = rendering_candidate[j]
-                    fov_camera.K      = K_matrix
-                    current_novelty   = beam['novelty_values']
-                    gaussian_colors   = update_gaussian_colors_from_novelty(current_novelty)
-
-                    gs_cameras = convert_camera_from_pytorch3d_to_gs(
-                        fov_camera,
-                        height=camera.image_height,
-                        width =camera.image_width,
-                        device=device,
+                    valid_neighbors  = camera.get_valid_neighbors(
+                        neighbor_indices=neighbor_indices, mesh=mesh,
                     )
-                    gs_camera = gs_cameras[0]
 
-                    with torch.no_grad():
-                        rendered_depth, rendered_image = render_gaussian_depth(
-                            gaussian_means     = gaussian_means,
-                            gaussian_opacities = gaussian_opacities,
-                            gaussian_scales    = gaussian_scales,
-                            gaussian_rotations = gaussian_rotations,
-                            gaussian_colors    = gaussian_colors,
-                            gs_camera          = gs_camera,
-                            device             = device,
-                            bg_color           = torch.tensor([1., 1., 1.], device=device),
-                            kernel_size        = 0.01,
-                        )
-                        depth_map         = rendered_depth[0]
-                        visible_mask      = camera.check_point_visibility_from_depth(
-                            filtered_X_world, fov_camera, depth_map, depth_tolerance=1.0,
-                        )
-                        valid_depth_mask  = depth_map > 0
-                        grayscale         = rendered_image.mean(dim=0)
-                        depth_threshold   = scene_scale / 2.0
+                    rendering_candidate = []
+                    idx_candidate       = []
 
-                        if valid_depth_mask.any():
-                            nb_obs_per_pixel = (depth_map / depth_threshold) ** 2
-                            depth_weight     = nb_obs_per_pixel.clamp_max(1.0)
-                            coverage_gain    = (
-                                grayscale * depth_weight * valid_depth_mask.float()
-                            ).sum().item()
+                    current_pose, _ = camera.get_pose_from_idx(beam['current_pose_idx'])
+                    X_current, _, _ = camera.get_camera_parameters_from_pose(current_pose)
+                    current_loc     = X_current[0].cpu().numpy()
+
+                    for row in valid_neighbors:
+                        if torch.equal(row, beam['current_pose_idx']):
+                            continue  # boundary clamping can produce self as neighbor
+                        if _pose_key(row) in _skipped_poses:
+                            continue
+                        neighbor_pose, _ = camera.get_pose_from_idx(row)
+                        if _base_key(tuple(neighbor_pose.cpu().numpy())) in _failed_base_keys:
+                            continue
+                        X_neighbor, V_neighbor, fov_neighbor = (
+                            camera.get_camera_parameters_from_pose(neighbor_pose)
+                        )
+                        target_loc = X_neighbor[0].cpu().numpy()
+
+                        if bs_i == 0:
+                            # Filtrage par intersection mesh (ou pas d'intersector
+                            # en déploiement réel — on autorise toutes les poses,
+                            # MoveBase gère les obstacles physiques).
+                            if intersector is not None and line_segment_mesh_intersection(
+                                current_loc, target_loc, intersector
+                            ):
+                                continue
                         else:
-                            coverage_gain = 0.0
+                            if line_segment_intersects_point_cloud_region(
+                                filtered_X_world, X_current[0], X_neighbor[0],
+                            ):
+                                continue
 
-                        new_novelty = current_novelty.clone()
-                        new_novelty[visible_mask] = 1.0
+                        rendering_candidate.append(fov_neighbor)
+                        idx_candidate.append(row)
 
-                        all_candidates.append({
-                            'trajectory'          : beam['trajectory'] + [pose_idx],
-                            'novelty_values'      : new_novelty,
-                            'coverage_gain'       : coverage_gain,
-                            'total_coverage_gain' : beam['total_coverage_gain'] + coverage_gain,
-                            'current_pose_idx'    : pose_idx,
-                        })
+                    if not rendering_candidate:
+                        continue
 
-            if not all_candidates:
-                print("No valid candidates found!")
-                break
+                    for j, pose_idx in enumerate(idx_candidate):
+                        fov_camera        = rendering_candidate[j]
+                        fov_camera.K      = K_matrix
+                        current_novelty   = beam['novelty_values']
+                        gaussian_colors   = update_gaussian_colors_from_novelty(current_novelty)
 
-            all_candidates.sort(key=lambda x: x['total_coverage_gain'], reverse=True)
-            beams = all_candidates[:beam_width]
-            print(
-                f"Top {min(beam_width, len(all_candidates))} beams "
-                f"from {len(all_candidates)} candidates"
-            )
+                        gs_cameras = convert_camera_from_pytorch3d_to_gs(
+                            fov_camera,
+                            height=camera.image_height,
+                            width =camera.image_width,
+                            device=device,
+                        )
+                        gs_camera = gs_cameras[0]
 
-        _t_beam_list.append(time.perf_counter() - _t_beam_start)
+                        with torch.no_grad():
+                            rendered_depth, rendered_image = render_gaussian_depth(
+                                gaussian_means     = gaussian_means,
+                                gaussian_opacities = gaussian_opacities,
+                                gaussian_scales    = gaussian_scales,
+                                gaussian_rotations = gaussian_rotations,
+                                gaussian_colors    = gaussian_colors,
+                                gs_camera          = gs_camera,
+                                device             = device,
+                                bg_color           = torch.tensor([1., 1., 1.], device=device),
+                                kernel_size        = 0.01,
+                            )
+                            depth_map         = rendered_depth[0]
+                            visible_mask      = camera.check_point_visibility_from_depth(
+                                filtered_X_world, fov_camera, depth_map, depth_tolerance=1.0,
+                            )
+                            valid_depth_mask  = depth_map > 0
+                            grayscale         = rendered_image.mean(dim=0)
+                            depth_threshold   = scene_scale / 2.0
 
-        if not beams:
-            print("No valid trajectory found!")
-            _no_traj_break = True
+                            if valid_depth_mask.any():
+                                nb_obs_per_pixel = (depth_map / depth_threshold) ** 2
+                                depth_weight     = nb_obs_per_pixel.clamp_max(1.0)
+                                coverage_gain    = (
+                                    grayscale * depth_weight * valid_depth_mask.float()
+                                ).sum().item()
+                            else:
+                                coverage_gain = 0.0
+
+                            new_novelty = current_novelty.clone()
+                            new_novelty[visible_mask] = 1.0
+
+                            all_candidates.append({
+                                'trajectory'          : beam['trajectory'] + [pose_idx],
+                                'novelty_values'      : new_novelty,
+                                'coverage_gain'       : coverage_gain,
+                                'total_coverage_gain' : beam['total_coverage_gain'] + coverage_gain,
+                                'current_pose_idx'    : pose_idx,
+                            })
+
+                if not all_candidates:
+                    print("No valid candidates found!")
+                    break
+
+                all_candidates.sort(key=lambda x: x['total_coverage_gain'], reverse=True)
+                beams = all_candidates[:beam_width]
+                print(
+                    f"Top {min(beam_width, len(all_candidates))} beams "
+                    f"from {len(all_candidates)} candidates"
+                )
+
+            _t_beam_list.append(time.perf_counter() - _t_beam_start)
+
+            if not beams:
+                print("No valid trajectory found!")
+                _no_traj_break = True
+            else:
+                best_trajectory = beams[0]['trajectory']
+                _no_traj_break  = not best_trajectory
+                if _no_traj_break:
+                    print("No valid trajectory found — toutes les poses accessibles sont épuisées.")
         else:
-            best_trajectory = beams[0]['trajectory']
-            _no_traj_break  = not best_trajectory
-            if _no_traj_break:
-                print("No valid trajectory found — toutes les poses accessibles sont épuisées.")
+            # Mode replay : next_idx déjà fixé, pas de beam search
+            best_trajectory = [next_idx]
+            _no_traj_break  = False
 
         if _no_traj_break:
             if not (interactive and bridge is not None):
