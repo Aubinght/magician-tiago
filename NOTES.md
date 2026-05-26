@@ -89,6 +89,8 @@ tools/
 ├── make_mesh_from_scan.py            — Mesh Poisson depuis scan_final.ply
 ├── refusion_hires.py                 — Re-fusion TSDF haute résolution depuis scan_log.json
 ├── correct_and_refuse.py             — Correction poses par détection sol + re-fusion
+├── build_viewer.py                   — Viewer frame-par-frame : nuage + trajectoire + image RGB (Open3D GUI)
+├── visualize_run.py                  — Visualisation statique trajectoire + nuage (Open3D legacy)
 └── generate_video.py
 
 data/scenes/tiago_room/settings.json          — Bornes pièce (4×2.5×6 m), grilles, start pos
@@ -379,6 +381,49 @@ python3 tools/refusion_hires.py scan_log.json \
 ```bash
 conda activate cloudspace && python tools/correct_and_refuse.py output_scan/scan_log.json --no-view
 ```
+
+**`tools/generate_video.py`** — Vidéo orbite 360° depuis un PLY (fond blanc, éclairage désactivé)
+```bash
+# Depuis un dossier (cherche scan_final_hires_v01cm.ply automatiquement)
+python3 tools/generate_video.py output_scan/13_05_20h40/
+# Depuis un fichier PLY direct (--input)
+python3 tools/generate_video.py \
+  --input "Results_frames_magician/20/05_18h33/s_BEST_scan_final_hires_v01cm_dmax30dm_norows0-128.ply"
+# Options : --frames 900 | --fps 30 | --width/--height | --elevation 10 | --point-size 2.0 | --output
+```
+
+**`tools/generate_video_build.py`** — Vidéo de reconstruction progressive avec orbite caméra
+Charge `scan_log.json`, accumule le nuage frame par frame et dessine la trajectoire bleu→rouge pendant que la caméra orbite. Fond blanc, éclairage désactivé.
+```bash
+python3 tools/generate_video_build.py \
+  Results_frames_magician/20/05_18h33/ \
+  --orbit-start-deg 171   # angle de départ = 360 × (t_voulu_s / durée_totale_s)
+# Options : --frames-per-scan 20 | --fps 30 | --elevation 20 | --orbit-deg 360
+#           --orbit-start-deg DEG | --zoom 0.5 | --max-frames N | --output
+# Durée = N_frames_scan × frames_per_scan / fps  (ex: 85 × 20 / 30 ≈ 57 s)
+# Nécessite scan_log.json + images depth/RGB dans le dossier (pas un PLY seul)
+```
+
+**`tools/build_viewer.py`** — Viewer interactif frame-par-frame (Open3D GUI)
+
+Charge un `scan_log.json`, reconstruit le nuage accumulé frame par frame, affiche la trajectoire bleu→rouge (sphères + flèches optiques comme `visualize_run`), et l'image RGB de la capture courante en bas à droite.
+
+```bash
+python3 tools/build_viewer.py \
+  Results_frames_magician/20/05_18h33/
+```
+
+| Touche | Action |
+|---|---|
+| `ESPACE` / `→` | Frame suivante |
+| `←` | Frame précédente |
+| `-` / `Page↑` | Zoom avant |
+| `=` / `Page↓` | Zoom arrière |
+| `R` | Réinitialiser la vue |
+| `T` | Afficher / masquer trajectoire |
+| `Q` | Quitter |
+
+Molette souris = zoom natif, drag = rotation / pan (persistants entre frames).
 
 **Environnement :** Linux = `conda activate cloudspace` / Mac = `python3`.
 
