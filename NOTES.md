@@ -393,16 +393,27 @@ python3 tools/generate_video.py \
 ```
 
 **`tools/generate_video_build.py`** — Vidéo de reconstruction progressive avec orbite caméra
-Charge `scan_log.json`, accumule le nuage frame par frame et dessine la trajectoire bleu→rouge pendant que la caméra orbite. Fond blanc, éclairage désactivé.
+Charge `scan_log.json`, accumule le nuage frame par frame, dessine la trajectoire bleu→rouge et un marqueur bleu marine (sphère + flèche) sur la position courante du robot. Fond blanc, éclairage désactivé.
+
+**Paramètres validés — scan 20/05_18h33 (2026-05-26) :**
 ```bash
+# Avec marqueur robot
 python3 tools/generate_video_build.py \
   Results_frames_magician/20/05_18h33/ \
-  --orbit-start-deg 171   # angle de départ = 360 × (t_voulu_s / durée_totale_s)
-# Options : --frames-per-scan 20 | --fps 30 | --elevation 20 | --orbit-deg 360
-#           --orbit-start-deg DEG | --zoom 0.5 | --max-frames N | --output
-# Durée = N_frames_scan × frames_per_scan / fps  (ex: 85 × 20 / 30 ≈ 57 s)
-# Nécessite scan_log.json + images depth/RGB dans le dossier (pas un PLY seul)
+  --orbit-start-deg 171 --orbit-deg 180 --elevation 20 \
+  --zoom 0.28 --lookat-offset -2 -2 1 --frames-per-scan 5 \
+  --output Results_frames_magician/20/05_18h33/build_video_marker.mp4
+
+# Sans marqueur
+python3 tools/generate_video_build.py \
+  Results_frames_magician/20/05_18h33/ \
+  --orbit-start-deg 171 --orbit-deg 180 --elevation 20 \
+  --zoom 0.28 --lookat-offset -2 -2 1 --frames-per-scan 5 \
+  --no-marker \
+  --output Results_frames_magician/20/05_18h33/build_video_nomarker.mp4
 ```
+**Notes :** angle départ = 360 × (t_voulu_s / durée_totale_s). Durée = N × frames_per_scan / fps (ex: 85 × 5 / 30 ≈ 14 s). Nécessite `scan_log.json` + images depth/RGB (pas un PLY seul).
+Options : `--frames-per-scan` | `--fps` | `--elevation` | `--orbit-deg` | `--orbit-start-deg` | `--zoom` | `--lookat-offset DX DY DZ` | `--no-marker` | `--max-frames` | `--output`
 
 **`tools/build_viewer.py`** — Viewer interactif frame-par-frame (Open3D GUI)
 

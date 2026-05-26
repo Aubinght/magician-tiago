@@ -115,6 +115,11 @@ def main():
     parser.add_argument("--orbit-start-deg", type=float, default=0.0,
                         help="Angle de départ de l'orbite en degrés (défaut: 0)")
     parser.add_argument("--zoom",            type=float, default=DEFAULT_ZOOM)
+    parser.add_argument("--lookat-offset",   type=float, nargs=3, default=[0.0, 0.0, 0.0],
+                        metavar=("DX", "DY", "DZ"),
+                        help="Décalage du point de visée par rapport au centre (mètres, repère ROS map)")
+    parser.add_argument("--no-marker",        action="store_true",
+                        help="Désactiver le marqueur de position courante (sphère + flèche)")
     parser.add_argument("--max-frames",      type=int,   default=MAX_LOG_FRAMES)
     parser.add_argument("--output",          type=str,   default=None)
     args = parser.parse_args()
@@ -148,10 +153,11 @@ def main():
         print(f"  {i+1:02d}/{N}  ({len(pts):,} pts)", end="\r", flush=True)
     print(f"\nTotal : {sum(len(p) for p in frame_pts):,} points")
 
-    positions = np.array([np.array(e["translation"][:3]) for e in log])
+    positions      = np.array([np.array(e["translation"][:3]) for e in log])
+    rotations_list = [quat_to_rot(e["quaternion"]) for e in log]
 
     # Centre de la scène calculé sur toutes les positions robot
-    center = (positions.min(axis=0) + positions.max(axis=0)) / 2.0
+    center = (positions.min(axis=0) + positions.max(axis=0)) / 2.0 + np.array(args.lookat_offset)
 
     total_video_frames = N * args.frames_per_scan
     orbit_rad       = np.radians(args.orbit_deg)
@@ -181,6 +187,21 @@ def main():
         vis.add_geometry(pcd)
         vis.add_geometry(traj)
 
+        # Marqueur position courante (sphère + flèche direction optique)
+        if not args.no_marker:
+            dir0 = rotations_list[0] @ np.array([0.0, 0.0, 1.0])
+            current_sphere = o3d.geometry.TriangleMesh.create_sphere(radius=0.04)
+            current_sphere.translate(positions[0])
+            current_sphere.paint_uniform_color([0.05, 0.1, 0.5])
+            vis.add_geometry(current_sphere)
+            current_arrow = o3d.geometry.LineSet(
+                points=o3d.utility.Vector3dVector([positions[0], positions[0] + dir0 * 0.3]),
+                lines=o3d.utility.Vector2iVector([[0, 1]]),
+            )
+            current_arrow.paint_uniform_color([0.05, 0.1, 0.5])
+            vis.add_geometry(current_arrow)
+        prev_marker_pos = positions[0].copy()
+
         ctr = vis.get_view_control()
         ctr.set_lookat(center.tolist())
         ctr.set_zoom(args.zoom)
@@ -194,6 +215,18 @@ def main():
             pcd.points = o3d.utility.Vector3dVector(all_pts)
             pcd.colors = o3d.utility.Vector3dVector(all_cols)
             vis.update_geometry(pcd)
+
+            # Marqueur position courante
+            if not args.no_marker:
+                delta = positions[scan_i] - prev_marker_pos
+                current_sphere.translate(delta)
+                vis.update_geometry(current_sphere)
+                direction = rotations_list[scan_i] @ np.array([0.0, 0.0, 1.0])
+                current_arrow.points = o3d.utility.Vector3dVector(
+                    [positions[scan_i], positions[scan_i] + direction * 0.3]
+                )
+                vis.update_geometry(current_arrow)
+            prev_marker_pos = positions[scan_i].copy()
 
             # Trajectoire bleu→rouge
             if scan_i >= 1:
