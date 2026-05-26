@@ -32,8 +32,10 @@ def transfer_colors(pcd: o3d.geometry.PointCloud, mesh: o3d.geometry.TriangleMes
     mesh.vertex_colors = o3d.utility.Vector3dVector(np.array(vertex_colors))
 
 
-def make_mesh(input_ply: Path, poisson_depth: int = 9, density_quantile: float = 0.05) -> Path:
-    output_ply = input_ply.parent / (input_ply.stem + "_mesh.ply")
+def make_mesh(input_ply: Path, poisson_depth: int = 9, density_quantile: float = 0.05,
+              output_ply: Path | None = None, std_ratio: float = 2.0) -> Path:
+    if output_ply is None:
+        output_ply = input_ply.parent / (input_ply.stem + "_mesh.ply")
     if output_ply.exists():
         print(f"  Attention : {output_ply.name} existe déjà, il sera écrasé.")
 
@@ -48,7 +50,7 @@ def make_mesh(input_ply: Path, poisson_depth: int = 9, density_quantile: float =
         pcd.orient_normals_consistent_tangent_plane(100)
 
     print("  Nettoyage : suppression des outliers statistiques...")
-    pcd_clean, _ = pcd.remove_statistical_outlier(nb_neighbors=20, std_ratio=2.0)
+    pcd_clean, _ = pcd.remove_statistical_outlier(nb_neighbors=20, std_ratio=std_ratio)
     print(f"  {len(pcd_clean.points):,} points après nettoyage")
 
     # Filtre les points non finis et downsample léger pour éliminer les doublons
@@ -125,7 +127,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("input_ply", help="Chemin vers scan_final.ply")
     parser.add_argument("--depth", type=int, default=9, help="Profondeur Poisson (7-11, défaut 9)")
-    parser.add_argument("--density-quantile", type=float, default=0.05, help="Fraction de triangles faible densité supprimés (défaut 0.05, essayer 0.10-0.20)")
+    parser.add_argument("--density-quantile", type=float, default=0.05, help="Fraction de triangles faible densité supprimés (défaut 0.05, essayer 0.10-0.40)")
+    parser.add_argument("--std-ratio", type=float, default=2.0, help="Seuil outlier statistique (défaut 2.0, réduire à 1.5 pour plus de nettoyage)")
+    parser.add_argument("--output", type=str, default=None, help="Chemin de sortie du mesh (défaut: <input_stem>_mesh.ply)")
     parser.add_argument("--no-view", action="store_true", help="Ne pas ouvrir la visu Open3D")
     args = parser.parse_args()
 
@@ -133,7 +137,9 @@ def main() -> None:
     if not input_path.exists():
         sys.exit(f"Fichier introuvable : {input_path}")
 
-    mesh_path = make_mesh(input_path, poisson_depth=args.depth, density_quantile=args.density_quantile)
+    output_path = Path(args.output).resolve() if args.output else None
+    mesh_path = make_mesh(input_path, poisson_depth=args.depth, density_quantile=args.density_quantile,
+                          output_ply=output_path, std_ratio=args.std_ratio)
 
     if not args.no_view:
         visualize(mesh_path)

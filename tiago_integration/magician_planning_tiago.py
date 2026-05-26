@@ -78,6 +78,7 @@ USAGE
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from typing import TYPE_CHECKING, Optional
@@ -103,6 +104,61 @@ from tiago_integration.tsdf_fusion import voxel_deduplicate
 if TYPE_CHECKING:
     from tiago_integration.capture_provider import CaptureFn, CameraIntrinsics
     from tiago_integration.tsdf_fusion import TSDFFusion
+
+
+# =============================================================================
+# Helper — export imagined gaussians
+# =============================================================================
+
+def _save_imagined_gaussians_ply(gaussian_means, novelty_values, gaussian_opacities, pose_i, output_dir):
+    """Sauvegarde les imagined gaussians du step pose_i en PLY.
+
+    Encodage double dans la couleur RGB :
+      - Teinte (hue) : novelty — rouge = jamais vu, bleu = déjà observé
+      - Luminosité   : opacity — brillant = matière certaine (occ~1),
+                                 sombre   = matière incertaine (occ~0.5)
+    Le champ 'opacity' (float) est aussi stocké pour traitement externe.
+    """
+    import numpy as np
+    os.makedirs(output_dir, exist_ok=True)
+
+    pts = gaussian_means.detach().cpu().numpy().astype("f4")          # (N, 3)
+    nov = novelty_values.detach().cpu().numpy().astype("f4")          # (N,) in [0,1]
+    opc = gaussian_opacities.squeeze().detach().cpu().numpy().astype("f4")  # (N,) in [0.5,1]
+    n = len(pts)
+
+    # Luminosité : remap opacity [0.5, 1.0] → [0.2, 1.0] pour garder les points
+    # peu certains visibles mais nettement plus sombres que les certains.
+    brightness = 0.2 + 0.8 * (opc - 0.5) / 0.5   # [0.2, 1.0]
+
+    r = ((1.0 - nov) * brightness * 255).astype("u1")   # rouge si unseen
+    g = (nov * (1.0 - nov) * 4 * brightness * 255).astype("u1")  # pic vert à novelty=0.5
+    b = (nov * brightness * 255).astype("u1")            # bleu si seen
+
+    dtype = [("x","f4"),("y","f4"),("z","f4"),
+             ("red","u1"),("green","u1"),("blue","u1"),
+             ("opacity","f4")]
+    data = np.zeros(n, dtype=dtype)
+    data["x"] = pts[:,0]; data["y"] = pts[:,1]; data["z"] = pts[:,2]
+    data["red"] = r; data["green"] = g; data["blue"] = b
+    data["opacity"] = opc
+
+    ply_path = os.path.join(output_dir, f"step_{pose_i:04d}.ply")
+    header = (
+        "ply\nformat binary_little_endian 1.0\n"
+        f"element vertex {n}\n"
+        "property float x\nproperty float y\nproperty float z\n"
+        "property uchar red\nproperty uchar green\nproperty uchar blue\n"
+        "property float opacity\n"
+        "end_header\n"
+    )
+    with open(ply_path, "wb") as f:
+        f.write(header.encode("ascii"))
+        f.write(data.tobytes())
+
+    opc_mean = float(opc.mean()) if n > 0 else 0.0
+    nov_unseen = int((nov < 0.5).sum())
+    print(f"[ImagGauss] step {pose_i:04d} — {n} pts | opc_moy={opc_mean:.3f} | unseen={nov_unseen}/{n} → {ply_path}")
 
 
 # =============================================================================
@@ -133,6 +189,7 @@ def compute_magician_trajectory_tiago(
     output_dir: str = "output_tiago_planning",
     interactive: bool = True,
     live_viewer=None,
+    imagined_gaussians_dir: Optional[str] = None,
 ):
     """
     Remplaçant drop-in de compute_magician_trajectory adapté pour TIAGo.
@@ -294,6 +351,15 @@ def compute_magician_trajectory_tiago(
         R     = frame['R'].to(device)      # (1, 3, 3)
         T     = frame['T'].to(device)      # (1, 3)
 
+        # Artefact barre IR Orbbec Astra S — deux zones (résolution native H=480).
+        # Barre principale y=50–127 : ~65–80 lignes, présente ~90% des frames.
+        # Bande top y=0–14    : fine, présente ~7% des frames (tilt±30° surtout).
+        # Sans ce masque : faux points polluent covered_scene, surface_scene, SconeOcc.
+        # → analyse complète : docs/depth_bar_artifact.md
+        if depth.shape[1] == 480:
+            mask[:, 50:128, :, :] = False
+            mask[:,  0: 15, :, :] = False
+
         tgt_h, tgt_w = params.image_height, params.image_width
         if depth.shape[1] != tgt_h or depth.shape[2] != tgt_w:
             # (1, H, W, C) → (1, C, H, W) → interpolate → (1, C, h, w) → (1, h, w, C)
@@ -365,6 +431,44 @@ def compute_magician_trajectory_tiago(
         print(f"[Maillon4] Frame initiale sauvegardée : {_current_pt}")
         if live_viewer is not None and tsdf is not None:
             live_viewer.update(tsdf, "pose initiale")
+
+    # ── Sauvegarde incrémentale du summary (anti-crash) ──────────────────────
+
+    def _save_partial_summary() -> None:
+        """Écrase real_run_summary.json après chaque pose — protection anti-crash."""
+        if not output_dir or not _use_real_capture:
+            return
+
+        def _s(lst):
+            if not lst:
+                return {'n': 0, 'mean_s': None, 'min_s': None, 'max_s': None, 'total_s': None}
+            return {
+                'n': len(lst), 'mean_s': round(sum(lst) / len(lst), 2),
+                'min_s': round(min(lst), 2), 'max_s': round(max(lst), 2),
+                'total_s': round(sum(lst), 2),
+            }
+
+        n_nav_total = _n_nav_success + _n_nav_failed
+        data = {
+            'partial'               : True,
+            'pose_i'                : pose_i,
+            'n_poses_visited'       : len(camera.X_cam_history),
+            'n_points_cloud'        : int(full_pc.shape[0]),
+            'coverage_evolution'    : coverage_evolution[:],
+            'n_nav_success'         : _n_nav_success,
+            'n_nav_failed'          : _n_nav_failed,
+            'n_skipped_interactive' : _n_skipped_interactive,
+            'nav_success_rate'      : round(_n_nav_success / n_nav_total, 3) if n_nav_total > 0 else None,
+            'nav_time'              : _s(_t_nav_list),
+            'capture_time'          : _s(_t_capture_list),
+            'beam_search_time'      : _s(_t_beam_list),
+            'total_compute_s'       : round(time.perf_counter() - _t_run_start, 1),
+            'n_captures'            : len(getattr(capture_fn, '_entries', [])),
+        }
+        _spath = os.path.join(output_dir, "real_run_summary.json")
+        os.makedirs(output_dir, exist_ok=True)
+        with open(_spath, 'w') as _f:
+            json.dump(data, _f, indent=2)
 
     # ── Boucle principale ─────────────────────────────────────────────────────
 
@@ -540,6 +644,12 @@ def compute_magician_trajectory_tiago(
 
         print(f"historical: {novelty_values.sum().item()}/{n_points}")
 
+        if imagined_gaussians_dir is not None:
+            _save_imagined_gaussians_ply(
+                gaussian_means, novelty_values, gaussian_opacities,
+                pose_i, imagined_gaussians_dir,
+            )
+
         # ── Beam Search ───────────────────────────────────────────────────────
         _t_beam_start    = time.perf_counter()
         remaining_steps  = params.n_poses_in_trajectory + 1 - history_length
@@ -575,6 +685,8 @@ def compute_magician_trajectory_tiago(
                 current_loc     = X_current[0].cpu().numpy()
 
                 for row in valid_neighbors:
+                    if torch.equal(row, beam['current_pose_idx']):
+                        continue  # boundary clamping can produce self as neighbor
                     if _pose_key(row) in _skipped_poses:
                         continue
                     neighbor_pose, _ = camera.get_pose_from_idx(row)
@@ -753,6 +865,7 @@ def compute_magician_trajectory_tiago(
                 break
             # Manual goto réussi → on repart pour un nouveau beam search depuis la nouvelle position
             pose_i += 1
+            _save_partial_summary()
             continue
 
         next_idx        = best_trajectory[0]
@@ -794,6 +907,7 @@ def compute_magician_trajectory_tiago(
                         _n_skipped_interactive += 1
                         print(f"[MAGICIAN] Pose {next_idx} passée (exclue pour ce run).")
                         pose_i += 1
+                        _save_partial_summary()
                         _interactive_result = 'skip'
                         break
                     elif cmd == 'v':
@@ -865,6 +979,7 @@ def compute_magician_trajectory_tiago(
                         _manual_idx = _find_nearest_pose_idx(gx, gy)
                         camera.update_camera(_manual_idx)
                         pose_i += 1
+                        _save_partial_summary()
                         _interactive_result = 'manual'
                         break
                     else:
@@ -933,6 +1048,7 @@ def compute_magician_trajectory_tiago(
                 interpolation_step += 1
 
         pose_i += 1
+        _save_partial_summary()
 
     # ── Résultat ──────────────────────────────────────────────────────────────
     print("Coverage Evolution:", coverage_evolution)

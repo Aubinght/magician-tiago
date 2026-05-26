@@ -338,6 +338,7 @@ def main():
         params.total_batch_size     = 1
         params.beam_width           = test_config.get('beam_width', 10)
         params.beam_steps           = test_config.get('beam_steps', 10)
+        params.sensor_range         = test_config.get('sensor_range', params.sensor_range)
         params.memory_dir_name      = "real_memory"
 
         if args.n_poses is not None:
@@ -526,6 +527,7 @@ def main():
         )
 
         summary = {
+            'partial'            : False,
             # Métriques existantes
             'n_poses_visited'    : len(camera.X_cam_history),
             'n_points_cloud'     : full_pc.shape[0],

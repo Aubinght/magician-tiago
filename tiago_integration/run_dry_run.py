@@ -303,6 +303,11 @@ def main():
         action="store_true",
         help="Désactiver l'intégration TSDF (test pipeline .pt uniquement).",
     )
+    parser.add_argument(
+        "--imagined_gaussians_dir",
+        default=None,
+        help="Si fourni, sauvegarde un PLY d'imagined gaussians à chaque step dans ce dossier.",
+    )
     args = parser.parse_args()
 
     # ── Paramètres ────────────────────────────────────────────────────────────
@@ -329,6 +334,7 @@ def main():
     params.total_batch_size    = 1
     params.beam_width          = test_config.get('beam_width', 10)
     params.beam_steps          = test_config.get('beam_steps', 10)
+    params.sensor_range        = test_config.get('sensor_range', params.sensor_range)
     params.memory_dir_name     = "dry_run_memory"
 
     if args.n_poses is not None:
@@ -415,9 +421,10 @@ def main():
             compute_collision  = False,
             tsdf               = tsdf,
             bridge             = bridge,
-            capture_fn         = capture_fn,
-            camera_intrinsics  = intrinsics,
-            output_dir         = args.output_dir,
+            capture_fn              = capture_fn,
+            camera_intrinsics       = intrinsics,
+            output_dir              = args.output_dir,
+            imagined_gaussians_dir  = args.imagined_gaussians_dir,
         )
 
     coverage_evolution, X_cam_history, V_cam_history, full_pc, _, _, run_stats = results

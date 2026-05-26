@@ -1,7 +1,9 @@
 Observations: 
-- mur du fond ondulé a cause de l'ombre, voir en postproduction peut etre refaire un nuage de point limité à3m de la vue.
+- mur du fond ondulé a cause de l'ombre, voir en postproduction peut etre refaire un nuage de point limité à3m de la vue -> d à 3m à corrigé en post prod. voir si on corrige dans magician directement.
 - parfois le robot ne bouge pas et dis navigation sucess, surement a cause d'un pas de magician qui lui parait plus grand mais pour tiago se deplacr de 10 cm il ne le fait pas, peut etre on peut dire a magician de skipper pour cette fois, mais de pouvoir la reproposer.
-- j'ai remarqué quil a propose deux fois deux suite exactement al meme position 2.12 -1.01 90 0, a verifier.
+
+- j'ai remarqué quil a propose deux fois deux suite exactement al meme position 2.12 -1.01 90 0, a verifier. -> fix docs/beam_search_duplicate_pose. beam_search peut proposer la meme position, s'il n'y a pas d'autres voisin.
+
 - il sest pris le bureau en position x=-3.5 a la frame 52 peut etre que ca va niquer les calculs.
 
 
