@@ -401,14 +401,14 @@ Charge `scan_log.json`, accumule le nuage frame par frame, dessine la trajectoir
 python3 tools/generate_video_build.py \
   Results_frames_magician/20/05_18h33/ \
   --orbit-start-deg 171 --orbit-deg 180 --elevation 20 \
-  --zoom 0.28 --lookat-offset -2 -2 1 --frames-per-scan 5 \
+  --zoom 0.28 --lookat-offset 0 -2 1 --frames-per-scan 5 \
   --output Results_frames_magician/20/05_18h33/build_video_marker.mp4
 
 # Sans marqueur
 python3 tools/generate_video_build.py \
   Results_frames_magician/20/05_18h33/ \
   --orbit-start-deg 171 --orbit-deg 180 --elevation 20 \
-  --zoom 0.28 --lookat-offset -2 -2 1 --frames-per-scan 5 \
+  --zoom 0.28 --lookat-offset 0 -2 1 --frames-per-scan 5 \
   --no-marker \
   --output Results_frames_magician/20/05_18h33/build_video_nomarker.mp4
 ```
