@@ -40,7 +40,7 @@ DEFAULT_DATA_DIR = PROJECT_ROOT / "Results_frames_magician/20/05_18h33"
 # ── Caméra intrinsèque ────────────────────────────────────────────────────────
 FX, FY, CX, CY = 521.82, 521.83, 331.75, 236.73
 DEPTH_SCALE = 1000.0
-DEPTH_MAX   = 3.0    # sensor_range = 30 MAGICIAN units = 3 m (identique à MAGICIAN)
+DEPTH_MAX   = 9.0    # sensor_range utilisé lors du run 20/05_18h33
 MASK_ROWS   = (62, 128)  # masque barre IR Orbbec — identique à process_real_frame()
 
 # ── Point de vue (identique à build_viewer) ───────────────────────────────────
