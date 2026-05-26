@@ -37,11 +37,11 @@ import open3d.visualization.rendering as rendering
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATA_DIR = PROJECT_ROOT / "Results_frames_magician/20/05_18h33"
 
-# ── Caméra intrinsèque (identique à build_viewer) ─────────────────────────────
+# ── Caméra intrinsèque ────────────────────────────────────────────────────────
 FX, FY, CX, CY = 521.82, 521.83, 331.75, 236.73
 DEPTH_SCALE = 1000.0
-DEPTH_MAX   = 3.0
-MASK_ROWS   = (0, 128)
+DEPTH_MAX   = 3.0    # sensor_range = 30 MAGICIAN units = 3 m (identique à MAGICIAN)
+MASK_ROWS   = (62, 128)  # masque barre IR Orbbec — identique à process_real_frame()
 
 # ── Point de vue (identique à build_viewer) ───────────────────────────────────
 VIEW_CAMERA = np.array([0.0, -2.0, 1.50])
