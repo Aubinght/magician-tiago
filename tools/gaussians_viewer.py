@@ -121,14 +121,26 @@ log_n = min(N, len(log))
 
 print(f"Chargement de {N} steps ({gaussians_dir.name}) + {log_n} frames scan…")
 
-# ── Imagined gaussians : chargé à la demande (léger) ─────────────────────────
+# ── Imagined gaussians : chargé + converti en coordonnées ROS (mètres) ────────
+# MAGICIAN convention ZX (scene_scale_factor=10) :
+#   x_ros = Z_mag / 10,  y_ros = X_mag / 10,  z_ros = Y_mag / 10
+def magician_to_ros(pts):
+    """(N,3) MAGICIAN units → (N,3) ROS metres."""
+    return np.stack([pts[:, 2] / 10, pts[:, 0] / 10, pts[:, 1] / 10], axis=1)
+
 gaussian_pcds = []
 for p in ply_files:
-    pcd = o3d.io.read_point_cloud(str(p))
+    raw = o3d.io.read_point_cloud(str(p))
+    if len(raw.points) > 0:
+        pts_ros = magician_to_ros(np.asarray(raw.points))
+        pcd = o3d.geometry.PointCloud()
+        pcd.points = o3d.utility.Vector3dVector(pts_ros)
+        pcd.colors = raw.colors
+    else:
+        pcd = raw
     gaussian_pcds.append(pcd)
-    n = len(pcd.points)
-    print(f"  {p.name}  {n:>6,} gaussians", end="\r", flush=True)
-print(f"\n{N} PLY chargés")
+    print(f"  {p.name}  {len(pcd.points):>6,} gaussians", end="\r", flush=True)
+print(f"\n{N} PLY chargés (coordonnées ROS)")
 
 # ── Nuage scan : projection depth exactement comme build_viewer ───────────────
 scan_pts  = []
