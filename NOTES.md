@@ -440,6 +440,45 @@ Molette souris = zoom natif, drag = rotation / pan (persistants entre frames).
 
 ---
 
+## 11c. Visualisation des Imagined Gaussians (2026-05-20)
+
+Les "imagined gaussians" sont les proxy points prédits par SconeOcc (probabilité d'occupation > 0.5) utilisés à chaque step du beam search pour planifier la trajectoire. Ce ne sont **pas** des gaussiennes 3DGS entraînées — ce sont des points 3D monde issus du champ d'occupation prédit.
+
+### Ce qu'ils encodent
+
+| Champ | Signification |
+|---|---|
+| Position XYZ | Où MAGICIAN imagine qu'il y a de la matière |
+| Opacity [0.5–1.0] | Certitude : 1.0 = très solide, 0.5 = limite incertain |
+| Novelty [0–1] | 0 = jamais observé depuis une caméra passée (= intéressant pour le planner), 1 = déjà vu |
+
+### Export PLY depuis un run existant
+
+Paramètre `imagined_gaussians_dir` ajouté à `compute_magician_trajectory_tiago()` (optionnel, `None` par défaut — sans impact sur `run_real.py`).
+
+```bash
+# Re-rejouer un run existant et exporter les imagined gaussians à chaque step
+conda activate cloudspace && python tiago_integration/run_dry_run.py \
+  -c configs/test/test_tiago_room_config.json \
+  --scan_log Results_frames_magician/20/05_18h33/scan_log.json \
+  --output_dir /tmp/rerun_test/ \
+  --imagined_gaussians_dir Results_frames_magician/20/05_18h33/imagined_gaussians/ \
+  --n_poses 50
+# Sans --no_tsdf : surface_scene alimentée par TSDF → fidèle au run réel
+# Avec --no_tsdf : plus rapide, surface_scene par voxel_deduplicate → résultat approché
+```
+
+Résultat : `step_0000.ply`, `step_0001.ply`, … `step_0050.ply` dans `imagined_gaussians/`.
+
+### Encodage couleur dans le PLY
+
+- **Rouge** (novelty=0, brightness∝opacity) : matière imaginée **jamais observée** — zone cible du planner
+- **Bleu** (novelty=1, brightness∝opacity) : matière imaginée **déjà vue** depuis une pose précédente
+- **Luminosité** : opacity — points brillants = très certains (occ~1), sombres = incertains (occ~0.5)
+- Le champ float `opacity` est aussi stocké pour traitement externe (MeshLab / CloudCompare)
+
+---
+
 ## 11b. Qualité reconstruction — résumé
 
 **Commande optimale (validée 2026-05-21, double masque 2026-05-21) :**

@@ -23,6 +23,7 @@ import sys
 import json
 import argparse
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import cv2
@@ -57,11 +58,11 @@ def _transfer_colors(pcd: o3d.geometry.PointCloud, mesh: o3d.geometry.TriangleMe
 
 
 def refusion(log_path: Path, voxel: float, depth_max: float,
-             max_tilt_deg: float | None = None,
-             max_frames: int | None = None,
+             max_tilt_deg: Optional[float] = None,
+             max_frames: Optional[int] = None,
              bilateral: bool = False,
-             mask_rows: tuple | None = None,
-             mask_rows2: tuple | None = None,
+             mask_rows: Optional[tuple] = None,
+             mask_rows2: Optional[tuple] = None,
              border_crop: int = 0) -> o3d.geometry.PointCloud:
     with open(log_path) as f:
         log = json.load(f)

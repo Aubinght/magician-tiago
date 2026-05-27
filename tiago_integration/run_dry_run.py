@@ -222,6 +222,8 @@ def setup_tiago_camera(
         save_dir_path        = training_frames_path,
     )
 
+    if isinstance(start_cam_idx, (list, tuple)):
+        start_cam_idx = torch.tensor(start_cam_idx, device=device, dtype=torch.long)
     camera.initialize_camera(start_cam_idx=start_cam_idx)
     # Ne pas appeler camera.capture_image(mesh) — la frame initiale vient de capture_fn.
 
@@ -303,6 +305,25 @@ def main():
         action="store_true",
         help="Désactiver l'intégration TSDF (test pipeline .pt uniquement).",
     )
+    parser.add_argument(
+        "--imagined_gaussians_dir",
+        default=None,
+        help="Si fourni, sauvegarde un PLY d'imagined gaussians à chaque step dans ce dossier.",
+    )
+    parser.add_argument(
+        "--sensor_range",
+        type=float,
+        default=None,
+        help="Surcharge sensor_range (MAGICIAN units, ex: 90=9m). Priorité sur la config JSON.",
+    )
+    parser.add_argument(
+        "--replay_trajectory",
+        default=None,
+        help=(
+            "JSON de trajectoire réelle (ex: Results_frames_magician/20/05_18h33/real_trajectory.json). "
+            "Force la caméra à suivre la séquence enregistrée au lieu du beam search."
+        ),
+    )
     args = parser.parse_args()
 
     # ── Paramètres ────────────────────────────────────────────────────────────
@@ -330,6 +351,8 @@ def main():
     params.beam_width          = test_config.get('beam_width', 10)
     params.beam_steps          = test_config.get('beam_steps', 10)
     params.sensor_range        = test_config.get('sensor_range', params.sensor_range)
+    if args.sensor_range is not None:
+        params.sensor_range = args.sensor_range
     params.memory_dir_name     = "dry_run_memory"
 
     if args.n_poses is not None:
@@ -348,10 +371,30 @@ def main():
     settings          = scene_data['settings']
     occupied_pose_data= scene_data['occupied_pose_data']
 
+    # ── Chargement trajectoire replay (optionnel) ─────────────────────────────
+    replay_pose_sequence = None
+    if args.replay_trajectory is not None:
+        replay_path = (
+            args.replay_trajectory
+            if os.path.isabs(args.replay_trajectory)
+            else os.path.join(_ROOT, args.replay_trajectory)
+        )
+        with open(replay_path) as f:
+            replay_data = json.load(f)
+        replay_pose_sequence = replay_data["successful_navigations"]
+        print(f"[Replay] Trajectoire chargée : {len(replay_pose_sequence)} poses depuis {replay_path}")
+        # La pose de départ vient du JSON (liste 5D) sauf si --start_cam_idx la force
+        if args.start_cam_idx is None and "start_cam_idx" in replay_data:
+            start_cam_idx = replay_data["start_cam_idx"]  # liste 5D, acceptée par initialize_camera
+            print(f"[Replay] start_cam_idx depuis JSON : {start_cam_idx}")
+        else:
+            start_cam_idx = None  # résolu ci-dessous
+    else:
+        start_cam_idx = None
+
     start_cam_idx = (
-        args.start_cam_idx
-        if args.start_cam_idx is not None
-        else settings.camera.start_positions[0]
+        args.start_cam_idx if args.start_cam_idx is not None
+        else (start_cam_idx if start_cam_idx is not None else settings.camera.start_positions[0])
     )
     print(f"Start cam idx : {start_cam_idx}")
 
@@ -416,9 +459,11 @@ def main():
             compute_collision  = False,
             tsdf               = tsdf,
             bridge             = bridge,
-            capture_fn         = capture_fn,
-            camera_intrinsics  = intrinsics,
-            output_dir         = args.output_dir,
+            capture_fn              = capture_fn,
+            camera_intrinsics       = intrinsics,
+            output_dir              = args.output_dir,
+            imagined_gaussians_dir  = args.imagined_gaussians_dir,
+            replay_pose_sequence    = replay_pose_sequence,
         )
 
     coverage_evolution, X_cam_history, V_cam_history, full_pc, _, _, run_stats = results
