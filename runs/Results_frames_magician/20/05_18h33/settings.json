@@ -1,0 +1,47 @@
+{
+  "scene": {
+    "grid_l": 7,
+    "grid_w": 4,
+    "grid_h": 11,
+    "cell_capacity": 1000,
+    "cell_resolution": 0.05,
+    "x_min": [
+      -4.05,
+      0.0,
+      -5.05
+    ],
+    "x_max": [
+      2.4,
+      3.13,
+      5.25
+    ],
+    "visibility_ratio": 1.0
+  },
+  "camera": {
+    "pose_l": 5,
+    "pose_w": 2,
+    "pose_h": 10,
+    "pose_n_theta": 5,
+    "pose_n_azim": 8,
+    "x_min": [
+      -3.55,
+      1.293,
+      -4.55
+    ],
+    "x_max": [
+      1.9,
+      1.493,
+      4.75
+    ],
+    "start_positions": [
+      [
+        3,
+        0,
+        4,
+        2,
+        0
+      ]
+    ],
+    "contrast_factor": 1.2
+  }
+}

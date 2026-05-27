@@ -1,3 +1,4 @@
+TEST V002 Mardi soir
 ne pas compter les echecs comme une pose realisé : sinon sur 20 poses il ne sest deplacé que 4 fois et l'algorithme arrete 
 
 a la fin, tiago s'est bloqué dans un couloir, analyser la sortie finale.
