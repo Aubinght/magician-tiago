@@ -121,3 +121,72 @@
 2026-05-30 00:22:02,911   Alignement global (PointCloudOptimizer)…
 2026-05-30 00:22:39,968   Poses sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_poses.json
 2026-05-30 00:22:39,968   Prochaine étape : python tools/p01_align_poses.py /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/
+2026-05-30 00:35:32,187 === Démarrage run_mast3r — frames_dir=/home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames ===
+2026-05-30 00:35:40,097   Paires limitées à 100 (max_pairs=100, consécutives=85)
+2026-05-30 00:35:41,315   Cache chunks : /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_chunk_cache
+2026-05-30 00:35:41,316   Inférence MASt3R… (100 paires, chunks de 20)
+2026-05-30 00:35:41,316     [cache] paires 1–20/100 — déjà sur disque
+2026-05-30 00:35:41,316     [cache] paires 21–40/100 — déjà sur disque
+2026-05-30 00:35:41,316     [cache] paires 41–60/100 — déjà sur disque
+2026-05-30 00:35:41,316     [cache] paires 61–80/100 — déjà sur disque
+2026-05-30 00:35:41,316     [cache] paires 81–100/100 — déjà sur disque
+2026-05-30 00:35:41,326   Modèle libéré de la VRAM.
+2026-05-30 00:35:41,326   Fusion de 5 chunks depuis disque…
+2026-05-30 00:35:41,898   Alignement global (PointCloudOptimizer)…
+2026-05-30 00:36:18,068   Échelle depuis Umeyama : 1 unit = 0.4400 m (sim3_scale=2.2726)
+2026-05-30 00:36:18,463   86 depth maps MASt3R sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_depths/
+2026-05-30 00:36:18,463   Format : uint16 PNG, mm (même format Astra S)
+2026-05-30 00:36:18,465   Poses sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_poses.json
+2026-05-30 00:36:18,465   Prochaine étape : python tools/p01_align_poses.py /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/
+2026-05-30 00:39:15,534 === Démarrage run_mast3r — frames_dir=/home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames ===
+2026-05-30 00:39:23,505   Paires limitées à 100 (max_pairs=100, consécutives=85)
+2026-05-30 00:39:24,598   Cache chunks : /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_chunk_cache
+2026-05-30 00:39:24,598   Inférence MASt3R… (100 paires, chunks de 20)
+2026-05-30 00:39:24,598     [cache] paires 1–20/100 — déjà sur disque
+2026-05-30 00:39:24,598     [cache] paires 21–40/100 — déjà sur disque
+2026-05-30 00:39:24,598     [cache] paires 41–60/100 — déjà sur disque
+2026-05-30 00:39:24,598     [cache] paires 61–80/100 — déjà sur disque
+2026-05-30 00:39:24,599     [cache] paires 81–100/100 — déjà sur disque
+2026-05-30 00:39:24,608   Modèle libéré de la VRAM.
+2026-05-30 00:39:24,609   Fusion de 5 chunks depuis disque…
+2026-05-30 00:39:25,223   Alignement global (PointCloudOptimizer)…
+2026-05-30 00:40:01,638   Échelle depuis Umeyama : 1 unit = 0.4400 m (sim3_scale=2.2726)
+2026-05-30 00:40:02,355   86 depth maps MASt3R sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_depths/
+2026-05-30 00:40:02,355   Format : uint16 PNG, mm (même format Astra S)
+2026-05-30 00:40:02,357   Poses sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_poses.json
+2026-05-30 00:40:02,357   Prochaine étape : python tools/p01_align_poses.py /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/
+2026-05-30 00:45:20,475 === Démarrage run_mast3r — frames_dir=/home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames ===
+2026-05-30 00:45:28,658   Paires limitées à 100 (max_pairs=100, consécutives=85)
+2026-05-30 00:45:29,908   Cache chunks : /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_chunk_cache
+2026-05-30 00:45:29,909   Inférence MASt3R… (100 paires, chunks de 20)
+2026-05-30 00:45:29,909     [cache] paires 1–20/100 — déjà sur disque
+2026-05-30 00:45:29,909     [cache] paires 21–40/100 — déjà sur disque
+2026-05-30 00:45:29,910     [cache] paires 41–60/100 — déjà sur disque
+2026-05-30 00:45:29,910     [cache] paires 61–80/100 — déjà sur disque
+2026-05-30 00:45:29,910     [cache] paires 81–100/100 — déjà sur disque
+2026-05-30 00:45:29,921   Modèle libéré de la VRAM.
+2026-05-30 00:45:29,922   Fusion de 5 chunks depuis disque…
+2026-05-30 00:45:30,584   Alignement global (PointCloudOptimizer)…
+2026-05-30 00:46:07,021   Échelle depuis Umeyama : 1 unit = 2.2726 m (sim3_scale=2.2726)
+2026-05-30 00:46:07,812   86 depth maps MASt3R sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_depths/
+2026-05-30 00:46:07,812   Format : uint16 PNG, mm (même format Astra S)
+2026-05-30 00:46:07,814   Poses sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_poses.json
+2026-05-30 00:46:07,814   Prochaine étape : python tools/p01_align_poses.py /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/
+2026-05-30 00:48:10,345 === Démarrage run_mast3r — frames_dir=/home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames ===
+2026-05-30 00:48:18,077   Paires limitées à 100 (max_pairs=100, consécutives=85)
+2026-05-30 00:48:19,131   Cache chunks : /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_chunk_cache
+2026-05-30 00:48:19,131   Inférence MASt3R… (100 paires, chunks de 20)
+2026-05-30 00:48:19,131     [cache] paires 1–20/100 — déjà sur disque
+2026-05-30 00:48:19,131     [cache] paires 21–40/100 — déjà sur disque
+2026-05-30 00:48:19,131     [cache] paires 41–60/100 — déjà sur disque
+2026-05-30 00:48:19,131     [cache] paires 61–80/100 — déjà sur disque
+2026-05-30 00:48:19,131     [cache] paires 81–100/100 — déjà sur disque
+2026-05-30 00:48:19,142   Modèle libéré de la VRAM.
+2026-05-30 00:48:19,143   Fusion de 5 chunks depuis disque…
+2026-05-30 00:48:19,782   Alignement global (PointCloudOptimizer)…
+2026-05-30 00:48:56,032   Ancrage échelle via hauteur caméra (1.1929 m) + plan sol MASt3R
+2026-05-30 00:48:56,206   Échelle via hauteur caméra : 1 unit = 2.3313 m (hauteur MASt3R médiane = 0.5117 units)
+2026-05-30 00:48:56,964   86 depth maps MASt3R sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_depths/
+2026-05-30 00:48:56,964   Format : uint16 PNG, mm (même format Astra S)
+2026-05-30 00:48:56,966   Poses sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_poses.json
+2026-05-30 00:48:56,966   Prochaine étape : python tools/p01_align_poses.py /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/

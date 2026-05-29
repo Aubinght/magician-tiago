@@ -539,9 +539,10 @@ Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 | Script | Étape | GPU requis | Entrée → Sortie |
 |---|---|---|---|
 | `p01_extract_frames.py` | 1 | Non | `scan_log.json` → `mast3r_frames/frame_XXXX.jpg` + `frame_mapping.json` |
-| `p01_run_mast3r.py` | 2 | **Oui** | `mast3r_frames/` → `mast3r_poses.json` |
+| `p01_run_mast3r.py` | 2 | **Oui** | `mast3r_frames/` → `mast3r_poses.json` + `mast3r_depths/frame_XXXX_depth.png` |
 | `p01_align_poses.py` | 3 | Non | `mast3r_poses.json` + `frame_mapping.json` → `override_poses.json` + `alignment_report.json` |
-| `refusion_hires.py --override-poses` | 4 | Non | `scan_log.json` + `override_poses.json` → `scan_final_..._p01.ply` |
+| `refusion_hires.py --override-poses` | 4a | Non | `scan_log.json` + `override_poses.json` → `scan_final_..._p01.ply` |
+| `refusion_hires.py --mast3r-depth-dir` | 4b | Non | `scan_log.json` + `mast3r_depths/` → `scan_final_..._mast3rdepth.ply` (poses RTAB-Map, depth RGB-only) |
 
 ### État (2026-05-30)
 
@@ -598,7 +599,26 @@ python3 tools/refusion_hires.py \
 
 **`--override-poses`** dans `refusion_hires.py` : override keyed by `depth_path`. Si une frame n'a pas de pose override (frame filtrée par tilt, frame absente de MASt3R), fallback automatique sur la pose RTAB-Map originale.
 
-**PLY de sortie** : suffixe `_p01` pour distinguer du PLY RTAB-Map brut. Comparer les deux pour évaluer le gain.
+**`--mast3r-depth-dir`** dans `refusion_hires.py` : remplace les depth maps Astra par les depth maps MASt3R (RGB-only, sans artefact IR barre). Fichiers nommés `frame_XXXX_depth.png`, uint16 mm, 640×480 (resizés depuis 512×384 avec INTER_NEAREST). Échelle ancrée via `alignment_report.json:sim3_scale` (Umeyama), fallback hauteur caméra (1.1929 m). Suffixe PLY : `_mast3rdepth`.
+
+**PLY de sortie** : suffixe `_p01` (poses MASt3R) ou `_mast3rdepth` (depth MASt3R + poses RTAB-Map). Comparer les deux avec le PLY RTAB-Map brut pour évaluer le gain.
+
+**Étape 4b — commande (Linux GPU ou Mac) :**
+```bash
+# Régénérer les depth maps MASt3R 640×480 (chunks en cache → ~35 s) :
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+python tools/p01_run_mast3r.py Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --max_pairs 100 --chunk_size 20
+# → mast3r_frames/mast3r_depths/frame_XXXX_depth.png (86 fichiers, uint16 mm, 640×480)
+
+# Refusion avec depth MASt3R + poses RTAB-Map (pas de --mask-rows, pas d'artefact IR) :
+python tools/refusion_hires.py \
+  Results_frames_magician/20/05_18h33/scan_log.json \
+  --mast3r-depth-dir Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_depths/ \
+  --voxel 0.01 --depth-max 3.0 --no-mesh --no-view
+# → scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply
+```
 
 ---
 

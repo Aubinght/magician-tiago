@@ -229,12 +229,71 @@ def run_mast3r(frames_dir: Path, checkpoint: Path, max_pairs: Optional[int], chu
         T_np = T.detach().cpu().numpy()
         poses_list.append(T_np.flatten().tolist())  # 16 floats, row-major
 
-    # -- Sauvegarder
+    # -- Exporter les depth maps MASt3R (RGB-only, sans artefact IR)
+    import numpy as np
+    import cv2
+
+    depth_maps_dir = frames_dir / "mast3r_depths"
+    depth_maps_dir.mkdir(exist_ok=True)
+
+    depthmaps = scene.get_depthmaps()  # liste de tenseurs (H, W), unités MASt3R
+
+    # Ancrage d'échelle : distance inter-poses MASt3R vs inter-poses RTAB-Map
+    # On utilise l'échelle globale Umeyama déjà calculée dans p01_align_poses.py
+    # Si pas disponible → fallback sur hauteur caméra connue (CAMERA_HEIGHT_M)
+    CAMERA_HEIGHT_M = 1.1929  # hauteur caméra TIAGo (section 5 NOTES.md)
+    scale_m_per_unit = None
+
+    # Ancrage d'échelle principal : hauteur caméra physique (mesure FK, stable)
+    # L'Umeyama sim3_scale est ignoré — dérivé d'un alignement avec résidu ~45 cm,
+    # et la variance inter-frames (std~0.82) montre qu'un scalaire global est insuffisant.
+    log.info(f"  Ancrage échelle via hauteur caméra ({CAMERA_HEIGHT_M} m) + plan sol MASt3R")
+    pts3d_list = scene.get_pts3d()  # liste de tenseurs (H, W, 3) coords monde MASt3R
+    heights = []
+    for pts, T in zip(pts3d_list, poses_c2w):
+        cam_pos = T[:3, 3].detach().cpu().numpy()
+        pts_np = pts.detach().cpu().numpy().reshape(-1, 3)
+        # Sol = centile 2 en Y (axe vertical MASt3R — peut être n'importe quel axe)
+        # On teste les 3 axes et on prend la hauteur la plus cohérente
+        for ax in range(3):
+            floor_coord = np.percentile(pts_np[:, ax], 2)
+            h = abs(cam_pos[ax] - floor_coord)
+            if 0.1 < h < 5.0:  # hauteur plausible entre 10 cm et 5 m
+                heights.append(h)
+                break
+    if heights:
+        scale_m_per_unit = CAMERA_HEIGHT_M / np.median(heights)
+        log.info(f"  Échelle via hauteur caméra : 1 unit = {scale_m_per_unit:.4f} m "
+                 f"(hauteur MASt3R médiane = {np.median(heights):.4f} units)")
+    else:
+        scale_m_per_unit = 2.272  # fallback : valeur inter-frames run 20/05_18h33
+        log.info(f"  Échelle fallback (inter-frames) : {scale_m_per_unit:.4f} m/unit")
+
+    ASTRA_W, ASTRA_H = 640, 480  # résolution Astra S = résolution attendue par refusion_hires
+
+    n_saved = 0
+    for i, (depth_t, img_path) in enumerate(zip(depthmaps, images_paths)):
+        depth_np = depth_t.detach().cpu().numpy()  # (H, W) float, unités MASt3R @ 512×384
+        depth_m = depth_np * scale_m_per_unit       # mètres
+        depth_mm = (depth_m * 1000).clip(0, 65535).astype(np.uint16)
+        # Redimensionner à la résolution Astra (INTER_NEAREST : pas d'interpolation sur les bords)
+        if depth_mm.shape != (ASTRA_H, ASTRA_W):
+            depth_mm = cv2.resize(depth_mm, (ASTRA_W, ASTRA_H), interpolation=cv2.INTER_NEAREST)
+        out_name = img_path.stem + "_depth.png"     # frame_0000_depth.png
+        cv2.imwrite(str(depth_maps_dir / out_name), depth_mm)
+        n_saved += 1
+
+    log.info(f"  {n_saved} depth maps MASt3R sauvegardées → {depth_maps_dir}/")
+    log.info(f"  Format : uint16 PNG, mm (même format Astra S)")
+
+    # -- Sauvegarder poses + méta
     out = {
         "images": [str(p.name) for p in images_paths],
         "poses_c2w": poses_list,
         "n_frames": len(images_paths),
         "image_size": IMAGE_SIZE,
+        "depth_maps_dir": str(depth_maps_dir),
+        "scale_m_per_unit": scale_m_per_unit,
     }
     out_path = frames_dir / "mast3r_poses.json"
     with open(out_path, "w") as f:

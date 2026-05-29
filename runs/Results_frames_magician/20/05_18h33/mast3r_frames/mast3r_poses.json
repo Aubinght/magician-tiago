@@ -1638,5 +1638,7 @@
     ]
   ],
   "n_frames": 86,
-  "image_size": 512
+  "image_size": 512,
+  "depth_maps_dir": "/home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_depths",
+  "scale_m_per_unit": 2.3312714879516725
 }
