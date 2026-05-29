@@ -25,6 +25,7 @@
 | **10** | [Services autonomes TIAGo](#10-services-autonomes-tiago--état-2026-05-19) | Référence |
 | **11** | [Scripts post-traitement 3D](#11-scripts-post-traitement-3d-tools) | Référence |
 | **11b** | [Qualité reconstruction](#11b-qualité-reconstruction--résumé) | Résumé → `docs/` |
+| **11d** | [Pipeline P01 — MASt3R pose refinement](#11d-pipeline-p01--raffinement-de-pose-via-mast3r-2026-05-29) | ⏳ En cours (GPU pending) |
 | **12** | [Modules non exploités](#12-modules-tiago-disponibles-non-exploités-pistes-futures) | Pistes futures |
 | **13** | [Config scène réelle](#13-configuration-scène-réelle) | Référence |
 | **14** | [Commandes REPL](#14-commandes-repl-mainpy) | Référence |
@@ -41,7 +42,8 @@
 | # | Tâche | But | Commande / méthode |
 |---|---|---|---|
 | **R01** | Identifier qui publie `map → odom` : AMCL ou RTAB-Map | Savoir si les poses TSDF incluent déjà le loop closure RTAB-Map (auquel cas `RtabmapPoseWrapper` est correct tel quel) ou si on perd la correction de drift | `rosrun tf tf_echo map odom` (regarder le champ `broadcaster`) **OU** `rosnode info /rtabmap \| grep publish` |
-| **P01** | **Raffinement de pose post-traitement via MASt3R/MapAnything** | Le drift AMCL (~3–7 cm par navigation) déforme le nuage final. Si R01 confirme que RTAB-Map ne corrige pas déjà ce drift, utiliser MASt3R (via [MapAnything](https://github.com/facebookresearch/map-anything)) pour reconstruire des poses cohérentes depuis les images RGB du scan_log.json, puis re-fuser avec refusion_hires.py. | **Workflow :** (1) extraire les frames RGB du scan_log.json, (2) SfM MASt3R → poses relatives raffinées, (3) ancrer sur la 1ère pose RTAB-Map (Sim3/Procrustes), (4) relancer refusion_hires.py avec les nouvelles poses. **Prérequis :** résoudre R01 d'abord — si loop closure RTAB-Map corrige déjà le drift, P01 n'est pas nécessaire. |
+| **R01 — RÉPONSE PARTIELLE (2026-05-29)** | map→odom publiée par RTAB-Map avec loop closure ✓ | Les poses FK incluent donc le loop closure. P01 est quand même lancé pour tester si MASt3R améliore la cohérence locale résiduelle. | — |
+| **P01-GPU** | **Lancer `p01_run_mast3r.py` sur Linux GPU** | Étape 2 du pipeline P01 — nécessite GPU. Scripts prêts, frames extraites. | Voir section 11d ci-dessous pour le workflow complet. |
 
 ---
 
@@ -523,6 +525,67 @@ Le masque précédent `62 128` était insuffisant : la barre démarre dès y≈5
 Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 
 → Best practices reconstruction : [docs/reconstruction_quality.md](docs/reconstruction_quality.md)
+
+---
+
+## 11d. Pipeline P01 — Raffinement de pose via MASt3R (2026-05-29)
+
+**Objectif :** corriger le drift AMCL résiduel (~3–7 cm/navigation) en remplaçant les poses RTAB-Map par des poses MASt3R alignées sur la frame `map`. Testé sur run 20/05_18h33 (86 frames).
+
+**Contexte :** R01 confirmé — RTAB-Map publie `map→odom` avec loop closure. P01 est lancé quand même pour tester si MASt3R améliore la cohérence locale résiduelle.
+
+### Scripts créés (tous dans `tools/`)
+
+| Script | Étape | GPU requis | Entrée → Sortie |
+|---|---|---|---|
+| `p01_extract_frames.py` | 1 | Non | `scan_log.json` → `mast3r_frames/frame_XXXX.jpg` + `frame_mapping.json` |
+| `p01_run_mast3r.py` | 2 | **Oui** | `mast3r_frames/` → `mast3r_poses.json` |
+| `p01_align_poses.py` | 3 | Non | `mast3r_poses.json` + `frame_mapping.json` → `override_poses.json` + `alignment_report.json` |
+| `refusion_hires.py --override-poses` | 4 | Non | `scan_log.json` + `override_poses.json` → `scan_final_..._p01.ply` |
+
+### État (2026-05-29)
+
+- ✅ Étape 1 terminée : `Results_frames_magician/20/05_18h33/mast3r_frames/` — 86 frames + `frame_mapping.json`
+- ⏳ Étape 2 : en attente machine Linux GPU
+- ✅ Étapes 3 & 4 : scripts prêts, testés (Umeyama résidu synthétique ~0.14 cm)
+
+### Workflow complet
+
+```bash
+# ÉTAPE 1 — Mac (déjà fait pour 20/05_18h33)
+python tools/p01_extract_frames.py Results_frames_magician/20/05_18h33/
+# → Results_frames_magician/20/05_18h33/mast3r_frames/
+
+# ÉTAPE 2 — Linux GPU
+conda activate cloudspace
+git clone https://github.com/naver/mast3r && pip install -e mast3r/ && pip install -e mast3r/dust3r/
+mkdir -p checkpoints/
+wget https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+     -O checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
+python tools/p01_run_mast3r.py \
+  Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
+# Si OOM (< 8 Go VRAM) : ajouter --max_pairs 200
+
+# ÉTAPE 3 — Mac (après récupération de mast3r_poses.json depuis Linux)
+python tools/p01_align_poses.py Results_frames_magician/20/05_18h33/mast3r_frames/
+# Vérifie : alignment_report.json → résidu moyen < 5 cm = bon
+
+# ÉTAPE 4 — Mac
+python3 tools/refusion_hires.py \
+  Results_frames_magician/20/05_18h33/scan_log.json \
+  --override-poses Results_frames_magician/20/05_18h33/mast3r_frames/override_poses.json \
+  --voxel 0.01 --depth-max 3.0 --mask-rows 50 128 --mask-rows-2 0 15 --no-mesh --no-view
+# → scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_p01.ply
+```
+
+### Détails techniques
+
+**Umeyama Sim3** : algorithme d'alignement qui trouve (s, R, t) tel que `s * R @ t_mast3r[i] + t ≈ t_rtabmap[i]` pour tous les centres caméra. Scale libre car MASt3R n'a pas d'unité métrique absolue. Code dans `p01_align_poses.py:umeyama()`.
+
+**`--override-poses`** dans `refusion_hires.py` : override keyed by `depth_path`. Si une frame n'a pas de pose override (frame filtrée par tilt, frame absente de MASt3R), fallback automatique sur la pose RTAB-Map originale.
+
+**PLY de sortie** : suffixe `_p01` pour distinguer du PLY RTAB-Map brut. Comparer les deux pour évaluer le gain.
 
 ---
 
