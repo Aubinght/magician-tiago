@@ -63,7 +63,8 @@ def refusion(log_path: Path, voxel: float, depth_max: float,
              bilateral: bool = False,
              mask_rows: Optional[tuple] = None,
              mask_rows2: Optional[tuple] = None,
-             border_crop: int = 0) -> o3d.geometry.PointCloud:
+             border_crop: int = 0,
+             override_poses: Optional[dict] = None) -> o3d.geometry.PointCloud:
     with open(log_path) as f:
         log = json.load(f)
 
@@ -119,7 +120,12 @@ def refusion(log_path: Path, voxel: float, depth_max: float,
         color_np = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
         pose = RtabmapPoseWrapper()
-        pose.update_from_tf(entry["translation"], entry["quaternion"])
+        depth_key = entry.get("depth_path", "")
+        if override_poses and depth_key in override_poses:
+            ov = override_poses[depth_key]
+            pose.update_from_tf(ov["translation"], ov["quaternion"])
+        else:
+            pose.update_from_tf(entry["translation"], entry["quaternion"])
         extrinsic = pose.get_extrinsic()
 
         tsdf.integrate(depth_m, color_np, intrinsic, extrinsic)
@@ -175,6 +181,8 @@ def main() -> None:
     parser.add_argument("--mask-rows-2", type=int, nargs=2, metavar=("Y_MIN", "Y_MAX"), default=None,
                         help="Second masque de lignes [Y_MIN, Y_MAX) du depth (ex: bande top 0 15)")
     parser.add_argument("--border-crop",   type=int,   default=0,    help="Rogne N pixels sur chaque bord de l'image depth (défaut: 0)")
+    parser.add_argument("--override-poses", default=None,
+                        help="JSON de poses raffinées {depth_path → {translation, quaternion}} (produit par p01_align_poses.py)")
     parser.add_argument("--no-mesh",      action="store_true",      help="Ne génère pas le mesh")
     parser.add_argument("--no-view",      action="store_true",      help="Pas de visu Open3D")
     args = parser.parse_args()
@@ -183,8 +191,19 @@ def main() -> None:
     if not log_path.exists():
         sys.exit(f"Fichier introuvable : {log_path}")
 
+    override_poses = None
+    if args.override_poses:
+        override_path = Path(args.override_poses).resolve()
+        if not override_path.exists():
+            sys.exit(f"override-poses introuvable : {override_path}")
+        with open(override_path) as f:
+            override_poses = json.load(f)
+        print(f"  Override poses chargées : {len(override_poses)} entrées depuis {override_path.name}")
+
     out_dir = log_path.parent
     suffix = f"_v{int(args.voxel*100):02d}cm_dmax{int(args.depth_max*10):02d}dm"
+    if args.override_poses:
+        suffix += "_p01"
     if args.bilateral:
         suffix += "_bilateral"
     if args.mask_rows is not None:
@@ -202,7 +221,8 @@ def main() -> None:
     pcd = refusion(log_path, voxel=args.voxel, depth_max=args.depth_max,
                    max_tilt_deg=args.max_tilt_deg, max_frames=args.max_frames,
                    bilateral=args.bilateral, mask_rows=args.mask_rows,
-                   mask_rows2=args.mask_rows_2, border_crop=args.border_crop)
+                   mask_rows2=args.mask_rows_2, border_crop=args.border_crop,
+                   override_poses=override_poses)
 
     pcd_out = out_dir / f"scan_final_hires{suffix}.ply"
     o3d.io.write_point_cloud(str(pcd_out), pcd)

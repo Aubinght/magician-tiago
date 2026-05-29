@@ -41,6 +41,7 @@
 | # | Tâche | But | Commande / méthode |
 |---|---|---|---|
 | **R01** | Identifier qui publie `map → odom` : AMCL ou RTAB-Map | Savoir si les poses TSDF incluent déjà le loop closure RTAB-Map (auquel cas `RtabmapPoseWrapper` est correct tel quel) ou si on perd la correction de drift | `rosrun tf tf_echo map odom` (regarder le champ `broadcaster`) **OU** `rosnode info /rtabmap \| grep publish` |
+| **P01** | **Raffinement de pose post-traitement via MASt3R/MapAnything** | Le drift AMCL (~3–7 cm par navigation) déforme le nuage final. Si R01 confirme que RTAB-Map ne corrige pas déjà ce drift, utiliser MASt3R (via [MapAnything](https://github.com/facebookresearch/map-anything)) pour reconstruire des poses cohérentes depuis les images RGB du scan_log.json, puis re-fuser avec refusion_hires.py. | **Workflow :** (1) extraire les frames RGB du scan_log.json, (2) SfM MASt3R → poses relatives raffinées, (3) ancrer sur la 1ère pose RTAB-Map (Sim3/Procrustes), (4) relancer refusion_hires.py avec les nouvelles poses. **Prérequis :** résoudre R01 d'abord — si loop closure RTAB-Map corrige déjà le drift, P01 n'est pas nécessaire. |
 
 ---
 
