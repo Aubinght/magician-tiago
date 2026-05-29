@@ -25,7 +25,8 @@
 | **10** | [Services autonomes TIAGo](#10-services-autonomes-tiago--état-2026-05-19) | Référence |
 | **11** | [Scripts post-traitement 3D](#11-scripts-post-traitement-3d-tools) | Référence |
 | **11b** | [Qualité reconstruction](#11b-qualité-reconstruction--résumé) | Résumé → `docs/` |
-| **11d** | [Pipeline P01 — MASt3R pose refinement](#11d-pipeline-p01--raffinement-de-pose-via-mast3r-2026-05-29) | ⏳ En cours (GPU pending) |
+| **11d** | [Pipeline P01 — MASt3R pose refinement](#11d-pipeline-p01--raffinement-de-pose-via-mast3r-2026-05-29) | ❌ Archivé (voir résultats) |
+| **11e** | [Pistes RGB-only point cloud](#11e-pistes-rgb-only-point-cloud--post-p01) | ⏳ À explorer |
 | **12** | [Modules non exploités](#12-modules-tiago-disponibles-non-exploités-pistes-futures) | Pistes futures |
 | **13** | [Config scène réelle](#13-configuration-scène-réelle) | Référence |
 | **14** | [Commandes REPL](#14-commandes-repl-mainpy) | Référence |
@@ -43,7 +44,6 @@
 |---|---|---|---|
 | **R01** | Identifier qui publie `map → odom` : AMCL ou RTAB-Map | Savoir si les poses TSDF incluent déjà le loop closure RTAB-Map (auquel cas `RtabmapPoseWrapper` est correct tel quel) ou si on perd la correction de drift | `rosrun tf tf_echo map odom` (regarder le champ `broadcaster`) **OU** `rosnode info /rtabmap \| grep publish` |
 | **R01 — RÉPONSE PARTIELLE (2026-05-29)** | map→odom publiée par RTAB-Map avec loop closure ✓ | Les poses FK incluent donc le loop closure. P01 est quand même lancé pour tester si MASt3R améliore la cohérence locale résiduelle. | — |
-| **P01-GPU** | **Lancer `p01_run_mast3r.py` sur Linux GPU** | Étape 2 du pipeline P01 — nécessite GPU. Scripts prêts, frames extraites. | Voir section 11d ci-dessous pour le workflow complet. |
 
 ---
 
@@ -618,6 +618,65 @@ python tools/refusion_hires.py \
   --mast3r-depth-dir Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_depths/ \
   --voxel 0.01 --depth-max 3.0 --no-mesh --no-view
 # → scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply
+```
+
+---
+
+## 11e. Pistes RGB-only point cloud — post-P01
+
+**Contexte (2026-05-30) :** P01 archivé. Deux raisons d'explorer des alternatives RGB-only :
+1. Astra a un artefact barre IR (masqué par `--mask-rows 50 128 --mask-rows-2 0 15`, mais des lignes depth sont perdues)
+2. MASt3R produit des depth maps prédites — testées, résultats mauvais (voir ci-dessous)
+
+### Résultats MASt3R depth maps (étape 4b) — ❌ ÉCHEC (2026-05-30)
+
+**Approche :** utiliser `scene.get_depthmaps()` de MASt3R, ancrer l'échelle via hauteur caméra (1.1929 m), refusion TSDF avec `--mast3r-depth-dir`.
+
+**Deux problèmes fondamentaux :**
+
+| Problème | Observation | Impact |
+|---|---|---|
+| **Scale incohérent par frame** | Astra médian vs MASt3R médian : ratio 0.96x (frame 10), 1.5x (frame 78), 1.6x (frame 80) | Un scalaire global ne suffit pas — les frames ont chacune leur scale interne |
+| **0% pixels invalides** | Astra : ~48% pixels à 0 (zones sans retour IR) ; MASt3R : 0% zeros (prédit pour chaque pixel) | TSDF reçoit du bruit sur toutes les zones où l'Astra aurait ignoré les pixels |
+
+**Résultat :** `scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply` (100 MB, 2M points) — qualité similaire à Astra sans masque. À ignorer.
+
+**Référence de qualité actuelle :** Astra + double masque — mesh `scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply`
+
+### Pistes à explorer (priorité décroissante)
+
+| Piste | Idée | Complexité | Requis |
+|---|---|---|---|
+| **MASt3R `get_pts3d()` dense** | `tools/p01_dense_ply.py` — nuage dense depuis l'optimiseur global (scale cohérent entre frames). **TESTÉ 2026-05-30 → géométrie propre, zéro artefact IR** ✅ — mais pièce fantôme (voir ci-dessous) | Faible | Linux GPU (déjà installé) |
+| **Facebook map-anything** | `github.com/facebookresearch/map-anything` — méthodes de cartographie RGB-only. **Pas encore cloné localement.** | Moyen | Clone + install |
+| **Monocular depth (Marigold/DepthPro)** | Depth prediction metric depuis RGB monoculaire | Moyen | Nouveau install |
+
+### Résultat `tools/p01_dense_ply.py` — 2026-05-30 ✅ géométrie propre / ❌ pièce dupliquée
+
+**Commande utilisée :**
+```bash
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+python tools/p01_dense_ply.py \
+  Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --conf-thr 1.5 --voxel 0.01
+# → mast3r_frames/mast3r_dense_v01cm_conf1p5.ply (5.16M points)
+```
+
+**Ce qui est bon :** géométrie magnifique, zéro artefact de depth map, zéro bruit IR, couleurs propres.
+
+**Problème restant : pièce fantôme (duplication).**
+La scène contient deux copies de la pièce, l'une imbriquée dans l'autre.
+
+**Cause : pas de loop closure dans le SfM avec 100 paires.**
+Avec `--max_pairs 100`, seules les paires consécutives sont présentes. Le robot a parcouru la pièce et est revenu vers le point de départ, mais MASt3R ne sait pas que frame 85 ≈ frame 0 (même zone). Chaîne ouverte → drift → deux copies légèrement décalées superposées.
+
+**Même limite fondamentale qu'en P01 :** pour avoir le loop closure, il faut des paires longue-portée (frame 0 ↔ frame 50, frame 0 ↔ frame 85…). Nécessite ≥ 500 paires → ≥ 16 GB VRAM. RTX 2070 8 GB insuffisant.
+
+**Piste map-anything** (Facebook Research, non installé) :
+```bash
+git clone https://github.com/facebookresearch/map-anything
+# À investiguer : méthodes de cartographie RGB-only avec loop closure ?
 ```
 
 ---

@@ -9,6 +9,9 @@ neuschwanstein/
 output_dry_run/
 # Gros nuages de points PLY (dépasse les limites GitHub >50 MB)
 Results_frames_magician/**/*hires_v01cm_dmax*.ply
+Results_frames_magician/**/mast3r_dense*.ply
+# MASt3R — repo externe, ne pas versionner
+mast3r/
 # Fichiers système macOS
 .DS_Store
 **/.DS_Store
