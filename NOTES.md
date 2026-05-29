@@ -543,11 +543,15 @@ Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 | `p01_align_poses.py` | 3 | Non | `mast3r_poses.json` + `frame_mapping.json` → `override_poses.json` + `alignment_report.json` |
 | `refusion_hires.py --override-poses` | 4 | Non | `scan_log.json` + `override_poses.json` → `scan_final_..._p01.ply` |
 
-### État (2026-05-29)
+### État (2026-05-30)
 
 - ✅ Étape 1 terminée : `Results_frames_magician/20/05_18h33/mast3r_frames/` — 86 frames + `frame_mapping.json`
-- ⏳ Étape 2 : en attente machine Linux GPU
+- ✅ Étape 2 terminée : `mast3r_poses.json` généré — loss finale 0.033, 150 iter, Linux GPU tiago-Alienware-m15
+- ✅ Étape 3 terminée : résidu moyen **45 cm** (médian 40 cm, max 158 cm) — TROP ÉLEVÉ (seuil < 5 cm)
+- ❌ Étape 4 annulée : override poses inutilisables — RTAB-Map reste meilleur
 - ✅ Étapes 3 & 4 : scripts prêts, testés (Umeyama résidu synthétique ~0.14 cm)
+
+**Diagnostic échec P01 (2026-05-30) :** avec `--max_pairs 100` (≈ paires consécutives uniquement), MASt3R n'a pas de loop closure → drift en chaîne ouverte >> drift RTAB-Map corrigé. Pour que P01 soit utile, il faudrait plus de paires long-range (>200) ce qui dépasse la VRAM disponible sur RTX 2070. P01 serait à relancer sur une machine avec ≥ 16 Go VRAM avec `--max_pairs 500+`.
 
 ### Workflow complet
 
@@ -556,16 +560,25 @@ Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 python tools/p01_extract_frames.py Results_frames_magician/20/05_18h33/
 # → Results_frames_magician/20/05_18h33/mast3r_frames/
 
-# ÉTAPE 2 — Linux GPU
+# ÉTAPE 2 — Linux GPU (tiago-Alienware-m15, RTX 2070 8 Go VRAM)
 conda activate cloudspace
-git clone https://github.com/naver/mast3r && pip install -e mast3r/ && pip install -e mast3r/dust3r/
+# Installation MASt3R (pas de setup.py — PYTHONPATH via conda hook) :
+#   git -C mast3r submodule update --init --recursive  (initialise dust3r + croco)
+#   pip install -r mast3r/requirements.txt -r mast3r/dust3r/requirements.txt
+#   pip install einops roma
+#   Hook PYTHONPATH : /home/tiago/miniforge/envs/cloudspace/etc/conda/activate.d/mast3r_path.sh
 mkdir -p checkpoints/
 wget https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
      -O checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
+# Commande validée RTX 2070 (--max_pairs 100 obligatoire, sinon OOM) :
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
 python tools/p01_run_mast3r.py \
   Results_frames_magician/20/05_18h33/mast3r_frames/ \
-  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
-# Si OOM (< 8 Go VRAM) : ajouter --max_pairs 200
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --max_pairs 100 --chunk_size 20
+# Résultat : mast3r_poses.json + mast3r_run.log + mast3r_chunk_cache/
+# IMPORTANT : --max_pairs 100 garantit que toutes les 86 images ont une pose
+#   (paires consécutives i→i+1 en priorité absolue → connectivité assurée)
 
 # ÉTAPE 3 — Mac (après récupération de mast3r_poses.json depuis Linux)
 python tools/p01_align_poses.py Results_frames_magician/20/05_18h33/mast3r_frames/
