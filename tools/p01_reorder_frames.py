@@ -45,6 +45,21 @@ def nearest_neighbor_order(positions, start_idx=0):
     return order
 
 
+def best_start_nn(positions):
+    """Trouve le point de départ qui minimise la distance loop (dernier→premier) après NN."""
+    best_start = 0
+    best_loop_dist = float("inf")
+    n = len(positions)
+    for s in range(n):
+        order = nearest_neighbor_order(positions, s)
+        last, first = positions[order[-1]], positions[order[0]]
+        d = math.sqrt((last[0]-first[0])**2 + (last[1]-first[1])**2)
+        if d < best_loop_dist:
+            best_loop_dist = d
+            best_start = s
+    return best_start, best_loop_dist
+
+
 def angle_order(positions):
     """Tri par angle depuis le centroïde — bon pour scans en boucle circulaire."""
     cx = sum(p[0] for p in positions) / len(positions)
@@ -60,8 +75,8 @@ def main():
                         help="Dossier mast3r_frames/ (doit contenir frame_mapping.json + frame_XXXX.jpg)")
     parser.add_argument("scan_log",
                         help="Chemin vers scan_log.json (pour les positions robot)")
-    parser.add_argument("--method", choices=["angle", "nn"], default="angle",
-                        help="Méthode de tri : angle (défaut, boucles circulaires) ou nn (nearest-neighbor, trajectoires quelconques)")
+    parser.add_argument("--method", choices=["angle", "nn"], default="nn",
+                        help="Méthode de tri : nn (défaut, nearest-neighbor) ou angle (boucles circulaires)")
     parser.add_argument("--output-dir", default=None,
                         help="Dossier de sortie (défaut : frames_dir/../mast3r_frames_reordered/)")
     parser.add_argument("--use-z", action="store_true",
@@ -78,10 +93,24 @@ def main():
         sys.exit(f"scan_log.json introuvable : {scan_log_path}")
 
     with open(mapping_path) as f:
-        frame_mapping = json.load(f)  # {str(frame_idx): scan_log_idx}
+        frame_mapping = json.load(f)
+        # Deux formats possibles :
+        #   - liste de dicts {frame_idx, translation, ...}  (p01_extract_frames.py récent)
+        #   - dict {str(frame_idx): scan_log_idx}           (ancien format)
+        if isinstance(frame_mapping, list):
+            # Format liste : la translation est directement dans chaque entrée
+            frame_mapping_list = frame_mapping
+            frame_mapping_dict = None
+        else:
+            frame_mapping_list = None
+            frame_mapping_dict = frame_mapping
 
-    with open(scan_log_path) as f:
-        scan_log = json.load(f)
+    scan_log = None
+    if frame_mapping_dict is not None:
+        if not scan_log_path.exists():
+            sys.exit(f"scan_log.json requis pour le format dict de frame_mapping : {scan_log_path}")
+        with open(scan_log_path) as f:
+            scan_log = json.load(f)
 
     # Lister les images dans l'ordre frame_XXXX
     image_paths = sorted(
@@ -94,16 +123,16 @@ def main():
         sys.exit(f"Aucune image frame_XXXX trouvée dans {frames_dir}")
     print(f"  {n} frames trouvées")
 
-    # Extraire les positions (x, y) depuis scan_log
+    # Extraire les positions (x, y)
     positions = []
     for i in range(n):
-        log_idx = frame_mapping.get(str(i), i)
-        entry = scan_log[log_idx] if log_idx < len(scan_log) else scan_log[i]
-        t = entry["translation"]
-        # translation = [x, y, z] dans ROS/map frame — on projette en XY (plan sol)
-        x = t[0]
-        y = t[1]
-        positions.append((x, y))
+        if frame_mapping_list is not None:
+            entry = frame_mapping_list[i]
+            t = entry["translation"]
+        else:
+            log_idx = int(frame_mapping_dict.get(str(i), i))
+            t = scan_log[log_idx]["translation"]
+        positions.append((t[0], t[1]))
 
     # Afficher les bornes de la trajectoire
     xs = [p[0] for p in positions]
@@ -116,8 +145,10 @@ def main():
         order = angle_order(positions)
         print(f"  Méthode : tri par angle depuis centroïde")
     else:
-        order = nearest_neighbor_order(positions, start_idx=0)
-        print(f"  Méthode : nearest-neighbor TSP (départ frame 0)")
+        print(f"  Recherche du meilleur point de départ NN ({n} candidats)…")
+        start_idx, loop_dist = best_start_nn(positions)
+        order = nearest_neighbor_order(positions, start_idx=start_idx)
+        print(f"  Méthode : nearest-neighbor TSP (départ frame {start_idx}, loop={loop_dist:.2f}m)")
 
     # Vérifier la continuité spatiale
     dists = []
@@ -139,22 +170,31 @@ def main():
     print(f"  Sortie : {out_dir}")
 
     # Copier les images dans le nouvel ordre (frame_0000 = premier de l'ordre spatial)
-    new_mapping = {}
+    new_mapping = []
     reorder_log = []
     for new_idx, old_idx in enumerate(order):
         src = image_paths[old_idx]
         dst = out_dir / f"frame_{new_idx:04d}{src.suffix}"
         shutil.copy2(str(src), str(dst))
-        old_log_idx = frame_mapping.get(str(old_idx), old_idx)
-        new_mapping[str(new_idx)] = old_log_idx
+        if frame_mapping_list is not None:
+            orig_entry = frame_mapping_list[old_idx]
+        else:
+            log_idx = int(frame_mapping_dict.get(str(old_idx), old_idx))
+            orig_entry = scan_log[log_idx]
+            orig_entry = {"frame_idx": old_idx, "translation": orig_entry["translation"],
+                          "quaternion": orig_entry.get("quaternion", [0,0,0,1])}
+        new_entry = dict(orig_entry)
+        new_entry["frame_idx"] = new_idx
+        new_entry["original_frame_idx"] = old_idx
+        new_entry["extracted_name"] = dst.name
+        new_mapping.append(new_entry)
         reorder_log.append({
             "new_idx": new_idx,
             "old_idx": old_idx,
-            "scan_log_idx": old_log_idx,
             "position_xy": list(positions[old_idx]),
         })
 
-    # Sauvegarder le mapping mis à jour
+    # Sauvegarder le mapping mis à jour (même format liste)
     with open(out_dir / "frame_mapping.json", "w") as f:
         json.dump(new_mapping, f, indent=2)
 

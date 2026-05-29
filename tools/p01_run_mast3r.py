@@ -145,14 +145,14 @@ def run_mast3r(frames_dir: Path, checkpoint: Path, max_pairs: Optional[int], chu
     n = len(images_paths)
     all_pairs = list(combinations(range(n), 2))
     if max_pairs is not None and len(all_pairs) > max_pairs:
-        # Ordre de priorité strict : consécutives d'abord (connectivité), puis skip-2, skip-5, aléatoire
-        # On maintient l'ordre d'insertion pour ne pas couper la connectivité
+        # Ordre de priorité strict : loop closure d'abord, puis consécutives, skip-2, skip-5, aléatoire
         seen = set()
         ordered = []
         def add(p):
             if p not in seen:
                 seen.add(p)
                 ordered.append(p)
+        add((0, n - 1))                 # paire loop closure explicite (première→dernière frame)
         for i in range(n - 1):          # consécutives — garantit que toutes les images sont connectées
             add((i, i + 1))
         for i in range(n - 2):          # skip-2
@@ -164,7 +164,7 @@ def run_mast3r(frames_dir: Path, checkpoint: Path, max_pairs: Optional[int], chu
         ordered.extend(remaining)
         all_pairs = ordered[:max_pairs]
         log.info(f"  Paires limitées à {len(all_pairs)} (max_pairs={max_pairs}, "
-                 f"consécutives={min(n-1, max_pairs)})")
+                 f"loop_closure=(0,{n-1}), consécutives={min(n-1, max_pairs-1)})")
     else:
         log.info(f"  {len(all_pairs)} paires générées")
 

@@ -647,37 +647,56 @@ python tools/refusion_hires.py \
 
 | Piste | Idée | Complexité | Requis |
 |---|---|---|---|
-| **MASt3R `get_pts3d()` dense** | `tools/p01_dense_ply.py` — nuage dense depuis l'optimiseur global (scale cohérent entre frames). **TESTÉ 2026-05-30 → géométrie propre, zéro artefact IR** ✅ — mais pièce fantôme (voir ci-dessous) | Faible | Linux GPU (déjà installé) |
-| **Facebook map-anything** | `github.com/facebookresearch/map-anything` — méthodes de cartographie RGB-only. **Pas encore cloné localement.** | Moyen | Clone + install |
+| **MASt3R `get_pts3d()` dense** | `tools/p01_dense_ply.py` — nuage dense depuis l'optimiseur global. **Run 1 (chron) : géométrie propre ✅ / pièce fantôme ❌. Run 2 (reordered) : EN ATTENTE ANALYSE** | Faible | Linux GPU (déjà installé) |
+| **Facebook map-anything** | Nouveau modèle (3DV 2026) — feed-forward métrique direct, pas de loop closure. **Pas encore cloné.** | Moyen | Clone + install |
 | **Monocular depth (Marigold/DepthPro)** | Depth prediction metric depuis RGB monoculaire | Moyen | Nouveau install |
 
-### Résultat `tools/p01_dense_ply.py` — 2026-05-30 ✅ géométrie propre / ❌ pièce dupliquée
+### Run 1 — ordre chronologique (2026-05-30) ✅ géométrie / ❌ pièce dupliquée
 
-**Commande utilisée :**
 ```bash
-PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
-python tools/p01_dense_ply.py \
+python tools/p01_dense_ply.py Results_frames_magician/20/05_18h33/mast3r_frames/ ...
+# → mast3r_frames/mast3r_dense_v01cm_conf1p5.ply (5.16M points)
+# Bounds Z [-10.14, 6.47] (range 16.6m — pièce dupliquée)
+```
+Géométrie magnifique, zéro artefact IR. Mais pièce fantôme = deux copies superposées.
+Cause : chaîne ouverte sans loop closure (paires consécutives uniquement, frame 0 ≠ frame 85 dans le graphe).
+
+### Run 2 — réordonnement NN + loop pair (0,85) forcé (2026-05-30) ⏳ EN ATTENTE ANALYSE
+
+**Méthode :**
+- `tools/p01_reorder_frames.py` → NN TSP start=12, loop spatial 0.91m (vs 2.83m chron)
+- `tools/p01_run_mast3r.py` → paire (0,85) forcée en premier dans les 100 paires
+- Score MASt3R paire (0,85) = **51.62** ✓ (overlap significatif détecté)
+
+```bash
+python tools/p01_dense_ply.py Results_frames_magician/20/05_18h33/mast3r_frames_reordered/ ...
+# → mast3r_frames_reordered/mast3r_dense_v01cm_conf1p5.ply (2.94M points)
+# Bounds Z [-3.46, 3.23] (range 6.7m — vs 16.6m chron → forte réduction)
+# scale_m_per_unit = 1.8562 m/unit, loss finale 0.0223
+```
+**Signaux positifs :** bounds Z 2.5× plus compactes, 2.94M pts vs 5.16M (moins de duplication). À confirmer visuellement.
+
+**Workflow complet pour re-générer :**
+```bash
+# Étape 1 — réordonnement (n'importe quelle machine)
+python tools/p01_reorder_frames.py \
   Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  Results_frames_magician/20/05_18h33/scan_log.json
+# Étape 2 — inférence Linux GPU (~2 min, chunks déjà en cache)
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+python tools/p01_run_mast3r.py mast3r_frames_reordered/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --max_pairs 100 --chunk_size 20
+# Étape 3 — dense PLY Linux GPU (~1-2 min)
+python tools/p01_dense_ply.py mast3r_frames_reordered/ \
   --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
   --conf-thr 1.5 --voxel 0.01
-# → mast3r_frames/mast3r_dense_v01cm_conf1p5.ply (5.16M points)
 ```
 
-**Ce qui est bon :** géométrie magnifique, zéro artefact de depth map, zéro bruit IR, couleurs propres.
-
-**Problème restant : pièce fantôme (duplication).**
-La scène contient deux copies de la pièce, l'une imbriquée dans l'autre.
-
-**Cause : pas de loop closure dans le SfM avec 100 paires.**
-Avec `--max_pairs 100`, seules les paires consécutives sont présentes. Le robot a parcouru la pièce et est revenu vers le point de départ, mais MASt3R ne sait pas que frame 85 ≈ frame 0 (même zone). Chaîne ouverte → drift → deux copies légèrement décalées superposées.
-
-**Même limite fondamentale qu'en P01 :** pour avoir le loop closure, il faut des paires longue-portée (frame 0 ↔ frame 50, frame 0 ↔ frame 85…). Nécessite ≥ 500 paires → ≥ 16 GB VRAM. RTX 2070 8 GB insuffisant.
-
-**Piste map-anything** (Facebook Research, non installé) :
-```bash
-git clone https://github.com/facebookresearch/map-anything
-# À investiguer : méthodes de cartographie RGB-only avec loop closure ?
-```
+**map-anything (Facebook Research) — INVESTIGUÉ 2026-05-30**
+Nouveau modèle (3DV 2026, arXiv 2509.13414) — feed-forward direct, scale métrique sans ancrage.
+Pas de loop closure. ~6-12 GB VRAM avec bf16. À combiner avec réordonnement spatial si testé.
+Repo : `github.com/facebookresearch/map-anything`
 
 ---
 

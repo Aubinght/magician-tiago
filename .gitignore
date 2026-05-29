@@ -12,6 +12,10 @@ Results_frames_magician/**/*hires_v01cm_dmax*.ply
 Results_frames_magician/**/mast3r_dense*.ply
 # MASt3R — repo externe, ne pas versionner
 mast3r/
+# map-anything — repo externe cloné localement
+map-anything/
+# Frames réordonnées (images JPEG lourdes, ~1.2 GB)
+Results_frames_magician/**/mast3r_frames_reordered/
 # Fichiers système macOS
 .DS_Store
 **/.DS_Store
