@@ -190,3 +190,27 @@
 2026-05-30 00:48:56,964   Format : uint16 PNG, mm (même format Astra S)
 2026-05-30 00:48:56,966   Poses sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_poses.json
 2026-05-30 00:48:56,966   Prochaine étape : python tools/p01_align_poses.py /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/
+2026-05-30 10:49:04,591 === Démarrage run_mast3r — frames_dir=/home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames ===
+2026-05-30 10:49:14,890   Paires loop closure spatiales : 15 — [(24, 59), (24, 60), (25, 61), (26, 61), (30, 62)]...
+2026-05-30 10:49:14,891   Paires totales : 100 (loop_closure=15, consécutives=85, max=100)
+2026-05-30 10:49:15,899   Cache chunks : /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_chunk_cache
+2026-05-30 10:49:15,899   Inférence MASt3R… (100 paires, chunks de 20)
+2026-05-30 10:49:15,899     paires 1–20/100…
+2026-05-30 10:49:57,160     → sauvegardé : chunk_0000_0020.pt
+2026-05-30 10:49:57,160     paires 21–40/100…
+2026-05-30 10:50:38,568     → sauvegardé : chunk_0020_0040.pt
+2026-05-30 10:50:38,569     paires 41–60/100…
+2026-05-30 10:51:20,315     → sauvegardé : chunk_0040_0060.pt
+2026-05-30 10:51:20,315     paires 61–80/100…
+2026-05-30 10:52:04,006     → sauvegardé : chunk_0060_0080.pt
+2026-05-30 10:52:04,006     paires 81–100/100…
+2026-05-30 10:52:49,279     → sauvegardé : chunk_0080_0100.pt
+2026-05-30 10:52:49,288   Modèle libéré de la VRAM.
+2026-05-30 10:52:49,288   Fusion de 5 chunks depuis disque…
+2026-05-30 10:52:49,666   Alignement global (PointCloudOptimizer)…
+2026-05-30 10:55:05,857   Ancrage échelle via hauteur caméra (1.1929 m) + plan sol MASt3R
+2026-05-30 10:55:06,147   Échelle via hauteur caméra : 1 unit = 2.1962 m (hauteur MASt3R médiane = 0.5432 units)
+2026-05-30 10:55:07,046   86 depth maps MASt3R sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_depths/
+2026-05-30 10:55:07,046   Format : uint16 PNG, mm (même format Astra S)
+2026-05-30 10:55:07,048   Poses sauvegardées → /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_poses.json
+2026-05-30 10:55:07,049   Prochaine étape : python tools/p01_align_poses.py /home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/20/05_18h33/mast3r_frames/

@@ -63,6 +63,8 @@ def main():
                         help="Voxel downsampling final en mètres (défaut 0.01 = 1 cm)")
     parser.add_argument("--subsample", type=int, default=1,
                         help="Sous-échantillonnage pixels avant export (1=tous, 2=1/4) — réduit RAM")
+    parser.add_argument("--tag", default="",
+                        help="Suffixe ajouté au nom du PLY pour distinguer les runs (ex: run3_lc)")
     args = parser.parse_args()
 
     frames_dir = Path(args.frames_dir).resolve()
@@ -182,10 +184,11 @@ def main():
         pcd = pcd.voxel_down_sample(args.voxel)
         print(f"  Après voxel {args.voxel*100:.0f} cm : {len(pcd.points):,} points")
 
-    # -- Sauvegarde (suffix unique, ne remplace rien)
+    # -- Sauvegarde
     conf_tag = f"_conf{args.conf_thr:.1f}".replace(".", "p")
     vox_tag  = f"_v{int(args.voxel*100):02d}cm"
-    out_path = frames_dir / f"mast3r_dense{vox_tag}{conf_tag}.ply"
+    tag      = f"_{args.tag}" if args.tag else ""
+    out_path = frames_dir / f"mast3r_dense{vox_tag}{conf_tag}{tag}.ply"
     o3d.io.write_point_cloud(str(out_path), pcd)
     print(f"\n  Nuage sauvegardé : {out_path}")
     print(f"  Comparer avec : scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply")

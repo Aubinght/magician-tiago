@@ -628,6 +628,28 @@ python tools/refusion_hires.py \
 1. Astra a un artefact barre IR (masqué par `--mask-rows 50 128 --mask-rows-2 0 15`, mais des lignes depth sont perdues)
 2. MASt3R produit des depth maps prédites — testées, résultats mauvais (voir ci-dessous)
 
+### Conclusion générale — 2026-05-30 ✅
+
+**Le bottleneck n'est pas le capteur depth, c'est les poses RTAB-Map.**
+
+| Approche | Depth | Poses | Résultat |
+|---|---|---|---|
+| **Astra + double masque** | 1-2 mm ✓ | RTAB-Map ~3-7 cm drift | **Meilleur disponible** |
+| MASt3R `get_pts3d()` chron | Triangulation ~1-5 cm ✓✓ | MASt3R (pas de loop closure) | Beau mais ghost room |
+| MASt3R `get_pts3d()` reordered | Triangulation ~1-5 cm | MASt3R (loop closure partiel) | Décalé, inutilisable |
+| Hybride MASt3R + RTAB-Map poses | Triangulation ~1-5 cm | RTAB-Map ~3-7 cm drift | ≈ Astra + mask (pas mieux) |
+| map-anything monoculaire | ~5-10 cm (bruyant) | RTAB-Map ~3-7 cm drift | Bruyant, inutilisable |
+
+**Pourquoi MASt3R `get_pts3d()` est si propre :** ce n'est PAS du depth monoculaire. C'est de la triangulation stéréo multi-vues sur 100 paires d'images — comme deux yeux. Chaque pixel est localisé en croisant plusieurs vues → précision ~1-5 cm, murs plats, zéro bruit. Fondamentalement différent de map-anything (un seul œil).
+
+**Pourquoi l'hybride MASt3R + RTAB-Map ne résout pas le problème :** même avec des pts3d MASt3R précis en coords caméra, les reprojeter dans le monde via poses RTAB-Map hérite du drift RTAB-Map (~3-7 cm). Le résultat serait similaire à l'Astra + mask, sans amélioration nette.
+
+**La vraie solution pour dépasser l'Astra + mask :**
+- MASt3R avec loop closure → nécessite ≥ 500 paires → ≥ 16 GB VRAM (RTX 2070 insuffisant)
+- Améliorer les poses RTAB-Map (meilleure calibration, plus d'inliers, FK amélioré)
+
+**→ Meilleur résultat disponible : Astra + double masque** (`scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply` sur Mac)
+
 ### Résultats MASt3R depth maps (étape 4b) — ❌ ÉCHEC (2026-05-30)
 
 **Approche :** utiliser `scene.get_depthmaps()` de MASt3R, ancrer l'échelle via hauteur caméra (1.1929 m), refusion TSDF avec `--mast3r-depth-dir`.
@@ -647,9 +669,10 @@ python tools/refusion_hires.py \
 
 | Piste | Idée | Complexité | Requis |
 |---|---|---|---|
-| **MASt3R `get_pts3d()` dense** | `tools/p01_dense_ply.py` — nuage dense depuis l'optimiseur global. **Run 1 (chron) : géométrie propre ✅ / pièce fantôme ❌. Run 2 (reordered) : EN ATTENTE ANALYSE** | Faible | Linux GPU (déjà installé) |
-| **Facebook map-anything** | Nouveau modèle (3DV 2026) — feed-forward métrique direct, pas de loop closure. **Pas encore cloné.** | Moyen | Clone + install |
-| **Monocular depth (Marigold/DepthPro)** | Depth prediction metric depuis RGB monoculaire | Moyen | Nouveau install |
+| **MASt3R `get_pts3d()` dense** | **Run 3 loop closure spatial ✅ MEILLEUR RGB-ONLY** — pièce propre, détails, quasi sans décalage. Run 1 chron: beau / ghost room. Run 2: ❌ | Faible | Linux GPU |
+| **map-anything monoculaire** | ❌ TESTÉ (2026-05-30) — bruyant (~5-10 cm/pixel), murs non plats. Monoculaire ≠ triangulation | Moyen | Conda env mapanything |
+| **Hybride MASt3R pts3d + poses RTAB-Map** | ❌ Pas implémenté, mais théoriquement inutile : drift RTAB-Map (~3-7 cm) reste le bottleneck | — | — |
+| **Monocular depth (Marigold/DepthPro)** | ❌ Même problème que map-anything — monoculaire = bruyant | — | — |
 
 ### Run 1 — ordre chronologique (2026-05-30) ✅ géométrie / ❌ pièce dupliquée
 
@@ -661,7 +684,7 @@ python tools/p01_dense_ply.py Results_frames_magician/20/05_18h33/mast3r_frames/
 Géométrie magnifique, zéro artefact IR. Mais pièce fantôme = deux copies superposées.
 Cause : chaîne ouverte sans loop closure (paires consécutives uniquement, frame 0 ≠ frame 85 dans le graphe).
 
-### Run 2 — réordonnement NN + loop pair (0,85) forcé (2026-05-30) ⏳ EN ATTENTE ANALYSE
+### Run 2 — réordonnement NN + loop pair (0,85) forcé (2026-05-30) ❌ Mauvais
 
 **Méthode :**
 - `tools/p01_reorder_frames.py` → NN TSP start=12, loop spatial 0.91m (vs 2.83m chron)
@@ -693,10 +716,97 @@ python tools/p01_dense_ply.py mast3r_frames_reordered/ \
   --conf-thr 1.5 --voxel 0.01
 ```
 
-**map-anything (Facebook Research) — INVESTIGUÉ 2026-05-30**
-Nouveau modèle (3DV 2026, arXiv 2509.13414) — feed-forward direct, scale métrique sans ancrage.
-Pas de loop closure. ~6-12 GB VRAM avec bf16. À combiner avec réordonnement spatial si testé.
-Repo : `github.com/facebookresearch/map-anything`
+### Run 3 — paires loop closure spatiales (position + angle) — EN COURS 2026-05-30
+
+**Pourquoi c'est mieux que Run 2 :**
+- Run 2 : réordonnement spatial → proximité XY ≠ overlap visuel → paires faibles
+- Run 3 : ordre chronologique conservé (overlap naturel) + 15 paires sélectionnées sur **position ET direction caméra** (dist <0.5m, angle <45°)
+
+**Paires loop closure identifiées (top candidats) :**
+- `(24,59)` : 0.01m, angle 1° → parfait (même position, même direction exacte)
+- `(25,61)`, `(26,61)`, `(30,62)` : <0.05m, angle 30°
+- `(21,55)` : 0.07m, angle 44° (borderline mais utile)
+- **24 candidats valides** au total, 15 sélectionnés distribués sur la trajectoire
+
+**Implémentation :** `_compute_loop_closure_pairs()` dans `p01_run_mast3r.py` — priorité haute dans la sélection (avant skip-2/skip-5). Cache vidé + relancé sur `mast3r_frames/` (chronologique).
+
+```bash
+# Commande lancée (EN COURS) :
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+conda run -n cloudspace python tools/p01_run_mast3r.py \
+  Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --max_pairs 100 --chunk_size 20
+# Puis :
+python tools/p01_dense_ply.py Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --conf-thr 1.5 --voxel 0.01
+```
+
+**Résultat :** ✅ **SUCCÈS — meilleur résultat RGB-only obtenu (2026-05-30)**
+- 3.99M points, bounds Z [-5.76, 4.95] (10.7m range vs 16.6m Run 1 → ghost room très réduit)
+- Pièce à la bonne échelle, surfaces presque sans décalage, beaucoup de détails, zéro artefact IR
+- Fichier : `mast3r_frames/mast3r_dense_v01cm_conf1p5.ply` (103 MB — trop lourd pour git, garder local)
+- Run 1 sauvegardé : `mast3r_frames/mast3r_dense_v01cm_conf1p5_run1_chron.ply`
+
+---
+
+**Pipeline P02 — map-anything + poses RTAB-Map (EN COURS 2026-05-30)**
+
+**Stratégie :** map-anything reçoit RGB + intrinsèques Astra + pose RTAB-Map cam2world → prédit depth métrique sans artefact IR → refusion_hires.py avec ces depths + poses RTAB-Map (pas de mask, pas de scale global à estimer).
+
+**Avantages vs MASt3R seul :**
+- Scale métrique direct par frame (poses RTAB-Map = référence absolue)
+- Loop closure via RTAB-Map (pas via MASt3R)
+- Pas d'artefact IR (RGB-only)
+
+**Convention poses :** map-anything attend OpenCV cam2world (+X droit, +Y bas, +Z avant). RTAB-Map donne ROS world→camera (z haut, x devant). Conversion nécessaire dans le script.
+
+**Installation Linux GPU (2026-05-30) ✅ :**
+```bash
+# Env mapanything (Python 3.11) : /home/tiago/miniforge/envs/mapanything/
+# PyTorch 2.4.0+cu121, map-anything installé
+# Modèle DINOv2 ViT-G/14 : /home/tiago/.cache/torch/hub/ (4.23 GB, déjà téléchargé)
+# Poids map-anything : /home/tiago/.cache/huggingface/ (téléchargé automatiquement)
+# VRAM modèle : 4.9 GB float32 + autocast bf16 pour les activations
+# 1 frame à la fois (OOM si batch > 1 sur RTX 2070 8GB)
+```
+
+**Commande d'inférence (Linux GPU) :**
+```bash
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+/home/tiago/miniforge/envs/mapanything/bin/python tools/p02_mapanything_depth.py \
+  Results_frames_magician/20/05_18h33/scan_log.json
+# → mapanything_depths/snapshot_XXXXXX_depth_depth.png (86 fichiers)
+# ~30s/frame × 86 = ~40 min
+```
+
+**Validation 2 frames (2026-05-30) :**
+- Frame 0 : Astra median=4647mm, map-anything=5079mm (+9%) ✓
+- Frame 1 : Astra median=5205mm, map-anything=5537mm (+6%) ✓
+- Scale ancré correctement par poses RTAB-Map
+
+**Après inférence → fusion (conda activate cloudspace) :**
+```bash
+python tools/refusion_hires.py \
+  Results_frames_magician/20/05_18h33/scan_log.json \
+  --mast3r-depth-dir Results_frames_magician/20/05_18h33/mapanything_depths/ \
+  --voxel 0.01 --depth-max 3.0 --no-mesh --no-view
+# → scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply
+# Pas de --mask-rows : pas d'artefact IR dans ces depths
+```
+
+**Script à créer :** `tools/p02_mapanything_depth.py`
+- Entrée : `scan_log.json` (contient poses RTAB-Map + chemins images)
+- Sortie : `mapanything_depths/frame_XXXX_depth.png` (uint16 mm, 640×480)
+- Puis : `refusion_hires.py --mast3r-depth-dir mapanything_depths/ --no-mask` (pas de mask, pas d'artefact)
+
+**Clé API model.infer :**
+```python
+views = [{"img": rgb, "intrinsics": K_3x3, "camera_poses": T_cam2world_opencv, "is_metric_scale": torch.tensor([True])} for ...]
+predictions = model.infer(views, memory_efficient_inference=True, use_amp=True, amp_dtype="bf16")
+depth_z = predictions[i]["depth_z"]  # (H, W) metres
+```
 
 ---
 

@@ -93,6 +93,61 @@ def _cat_outputs(outputs):
     return result
 
 
+def _compute_loop_closure_pairs(frames_dir: Path, n_frames: int, max_lc: int = 15):
+    """
+    Trouve les paires (i,j) où le robot a revisité la même position avec la même
+    direction caméra : distance XY < 0.5m, angle entre axes optiques < 45°, gap > 20 frames.
+    Retourne max_lc paires bien réparties sur la trajectoire.
+    """
+    import math
+    import numpy as np
+
+    mapping_path = frames_dir / "frame_mapping.json"
+    if not mapping_path.exists():
+        return []
+    with open(mapping_path) as f:
+        mapping = json.load(f)
+    if not isinstance(mapping, list) or not mapping or 'translation' not in mapping[0]:
+        return []
+
+    positions   = [(e['translation'][0], e['translation'][1]) for e in mapping]
+    quaternions = [e.get('quaternion', [0, 0, 0, 1]) for e in mapping]
+
+    def forward(q):
+        qx, qy, qz, qw = q
+        return np.array([2*(qx*qz+qw*qy), 2*(qy*qz-qw*qx), 1-2*(qx*qx+qy*qy)])
+
+    candidates = []
+    for i in range(n_frames):
+        for j in range(i + 20, n_frames):
+            dx = positions[i][0] - positions[j][0]
+            dy = positions[i][1] - positions[j][1]
+            d  = math.sqrt(dx*dx + dy*dy)
+            if d < 0.5:
+                f1, f2 = forward(quaternions[i]), forward(quaternions[j])
+                cos_a  = float(np.clip(np.dot(f1, f2) / (np.linalg.norm(f1)*np.linalg.norm(f2) + 1e-9), -1, 1))
+                ang    = math.degrees(math.acos(cos_a))
+                if ang < 45.0:
+                    candidates.append((i, j, d, ang))
+
+    # Trier par qualité (distance + angle faibles = meilleur overlap)
+    candidates.sort(key=lambda x: x[2] + x[3] * 0.01)
+
+    # Sélection distribuée : couvrir des régions temporelles différentes
+    selected = []
+    covered  = set()
+    for i, j, d, ang in candidates:
+        if len(selected) >= max_lc:
+            break
+        if i in covered and j in covered:
+            continue
+        selected.append((i, j))
+        covered.add(i)
+        covered.add(j)
+
+    return selected
+
+
 def run_mast3r(frames_dir: Path, checkpoint: Path, max_pairs: Optional[int], chunk_size: int, log_path: Path) -> None:
     try:
         import torch
@@ -145,26 +200,38 @@ def run_mast3r(frames_dir: Path, checkpoint: Path, max_pairs: Optional[int], chu
     n = len(images_paths)
     all_pairs = list(combinations(range(n), 2))
     if max_pairs is not None and len(all_pairs) > max_pairs:
-        # Ordre de priorité strict : loop closure d'abord, puis consécutives, skip-2, skip-5, aléatoire
         seen = set()
         ordered = []
         def add(p):
             if p not in seen:
                 seen.add(p)
                 ordered.append(p)
-        add((0, n - 1))                 # paire loop closure explicite (première→dernière frame)
-        for i in range(n - 1):          # consécutives — garantit que toutes les images sont connectées
+
+        # 1. Paires loop closure spatiales (même position + même direction caméra)
+        lc_pairs = _compute_loop_closure_pairs(frames_dir, n, max_lc=15)
+        for p in lc_pairs:
+            add(p)
+        log.info(f"  Paires loop closure spatiales : {len(lc_pairs)} — {lc_pairs[:5]}...")
+
+        # 2. Paire endpoint explicite (première↔dernière)
+        add((0, n - 1))
+
+        # 3. Consécutives — garantit connectivité complète du graphe
+        for i in range(n - 1):
             add((i, i + 1))
-        for i in range(n - 2):          # skip-2
+
+        # 4. Skip-2 et skip-5 pour remplir si budget restant
+        for i in range(n - 2):
             add((i, i + 2))
-        for i in range(n - 5):          # skip-5
+        for i in range(n - 5):
             add((i, i + 5))
+
         remaining = [p for p in all_pairs if p not in seen]
         import random; random.shuffle(remaining)
         ordered.extend(remaining)
         all_pairs = ordered[:max_pairs]
-        log.info(f"  Paires limitées à {len(all_pairs)} (max_pairs={max_pairs}, "
-                 f"loop_closure=(0,{n-1}), consécutives={min(n-1, max_pairs-1)})")
+        log.info(f"  Paires totales : {len(all_pairs)} (loop_closure={len(lc_pairs)}, "
+                 f"consécutives={n-1}, max={max_pairs})")
     else:
         log.info(f"  {len(all_pairs)} paires générées")
 
