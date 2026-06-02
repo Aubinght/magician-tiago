@@ -98,7 +98,8 @@ def _pts3d_to_ply(path: Path, pts3d_cam: np.ndarray, rgb: np.ndarray,
     _save_ply(path, pts_flat[mask].astype(np.float32), colors_flat[mask])
 
 
-def run_mapanything(rgb: np.ndarray, depth_u16: np.ndarray | None, out_dir: Path, base: str):
+def run_mapanything(rgb: np.ndarray, depth_u16: np.ndarray | None, out_dir: Path, base: str,
+                    conf_threshold: float = 1.5):
     """Lance l'inférence MapAnything et génère les PLY."""
     try:
         import torch
@@ -145,10 +146,18 @@ def run_mapanything(rgb: np.ndarray, depth_u16: np.ndarray | None, out_dir: Path
         ignore_depth_inputs=True,
     )
     pred = preds_rgb[0]
-    pts3d_cam = pred["pts3d_cam"].squeeze(0).detach().cpu().numpy()   # (H, W, 3)
-    conf      = pred["conf"].squeeze(0).detach().cpu().numpy()         # (H, W)
+    pts3d_cam = pred["pts3d_cam"].squeeze(0).detach().cpu().numpy()   # (H_out, W_out, 3)
+    conf      = pred["conf"].squeeze(0).detach().cpu().numpy()         # (H_out, W_out)
+    H_out, W_out = pts3d_cam.shape[:2]
+    rgb_out = cv2.resize(rgb, (W_out, H_out), interpolation=cv2.INTER_LINEAR)
+    pts_flat_dbg = pts3d_cam.reshape(-1, 3)
+    conf_flat_dbg = conf.reshape(-1)
     out_rgb = out_dir / f"{base}_ma_rgbonly.ply"
-    _pts3d_to_ply(out_rgb, pts3d_cam, rgb, conf)
+    # RGB-only sans pose : depth non métrique → pas de filtre 3m + seuil conf adaptatif
+    conf_p10 = float(np.percentile(conf, 10))
+    conf_thr_rgb = min(conf_threshold, conf_p10)
+    print(f"  [RGB-only] conf_threshold adaptatif : {conf_thr_rgb:.3f}  (p10={conf_p10:.3f}, max={conf.max():.3f})")
+    _pts3d_to_ply(out_rgb, pts3d_cam, rgb_out, conf, conf_threshold=conf_thr_rgb, depth_max=float("inf"))
 
     # ── Run 2 : RGB + depth Astra (depth completion) ─────────────────────────
     if depth_m is not None:
@@ -171,8 +180,10 @@ def run_mapanything(rgb: np.ndarray, depth_u16: np.ndarray | None, out_dir: Path
         pred2 = preds_dc[0]
         pts3d_cam2 = pred2["pts3d_cam"].squeeze(0).detach().cpu().numpy()
         conf2      = pred2["conf"].squeeze(0).detach().cpu().numpy()
+        H_out2, W_out2 = pts3d_cam2.shape[:2]
+        rgb_out2 = cv2.resize(rgb, (W_out2, H_out2), interpolation=cv2.INTER_LINEAR)
         out_dc = out_dir / f"{base}_ma_depthcompl.ply"
-        _pts3d_to_ply(out_dc, pts3d_cam2, rgb, conf2)
+        _pts3d_to_ply(out_dc, pts3d_cam2, rgb_out2, conf2)
     else:
         print("  [Run 2] skippé (--no_depth_input)")
 
@@ -203,7 +214,7 @@ def main():
     print(f"  Résolution : {W}×{H}  |  pixels Astra valides : {valid:,}/{H*W:,}")
 
     depth_input = None if args.no_depth_input else depth
-    run_mapanything(rgb, depth_input, out_dir, base)
+    run_mapanything(rgb, depth_input, out_dir, base, conf_threshold=args.conf_threshold)
 
     print("\n  Done. PLY générés dans", out_dir)
     print("  Comparer dans MeshLab / CloudCompare :")
