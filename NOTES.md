@@ -27,6 +27,7 @@
 | **11b** | [Qualité reconstruction](#11b-qualité-reconstruction--résumé) | Résumé → `docs/` |
 | **11d** | [Pipeline P01 — MASt3R pose refinement](#11d-pipeline-p01--raffinement-de-pose-via-mast3r-2026-05-29) | ❌ Archivé (voir résultats) |
 | **11e** | [Pistes RGB-only point cloud](#11e-pistes-rgb-only-point-cloud--post-p01) | ⏳ À explorer |
+| **11f** | [Pipeline P02 — MapAnything depth completion](#11f-pipeline-p02--depth-completion-via-mapanything) | ⏳ En cours (comparaison rapide) |
 | **12** | [Modules non exploités](#12-modules-tiago-disponibles-non-exploités-pistes-futures) | Pistes futures |
 | **13** | [Config scène réelle](#13-configuration-scène-réelle) | Référence |
 | **14** | [Commandes REPL](#14-commandes-repl-mainpy) | Référence |
@@ -808,6 +809,65 @@ views = [{"img": rgb, "intrinsics": K_3x3, "camera_poses": T_cam2world_opencv, "
 predictions = model.infer(views, memory_efficient_inference=True, use_amp=True, amp_dtype="bf16")
 depth_z = predictions[i]["depth_z"]  # (H, W) metres
 ```
+
+---
+
+## 11f. Pipeline P02 — Depth completion via MapAnything
+
+**Objectif :** améliorer la qualité de ce que voit MAGICIAN en remplaçant les depth maps Astra S (bruitées, ~30% invalides, zone IR maskée 0:127) par des depth maps complètes produites par MapAnything.
+
+**Contexte (2026-06-02) :** comparaison visuelle PLY a confirmé que `gathering_factor=10%` est suffisant pour MAGICIAN. La question ouverte : est-ce que MapAnything améliore *la qualité* des points (couvre la zone maskée, comble les pixels invalides) de façon utile pour SconeOcc ?
+
+### Étapes du pipeline
+
+| Étape | Script | GPU | Entrée → Sortie |
+|---|---|---|---|
+| **Comparaison rapide** | `p02_quick_compare.py` | Oui | RGB + depth → 2 PLY MapAnything |
+| **P02 complet** (si résultats OK) | À créer | Oui | scan_log.json → depth maps complétées |
+| **Re-fusion** (si résultats OK) | `refusion_hires.py --mapanything-dir` | Non | depth maps → PLY final |
+
+### État (2026-06-02)
+
+- ⏳ Comparaison rapide à lancer sur Linux GPU
+
+### Commande comparaison rapide (Linux GPU)
+
+```bash
+# Prérequis (une seule fois)
+git clone https://github.com/facebookresearch/map-anything.git
+cd map-anything && pip install -e .
+cd ..  # revenir à la racine MAGICIAN_last
+
+# Lancer sur la frame de référence
+python tools/p02_quick_compare.py \
+  captured_data/snapshot_20260520_193047_rgb.jpg \
+  --out_dir ~/Desktop/ply_compare/
+# Génère :
+#   snapshot_20260520_193047_ma_rgbonly.ply      ← MapAnything RGB-only
+#   snapshot_20260520_193047_ma_depthcompl.ply   ← MapAnything RGB + depth Astra
+# Comparer avec les 3 PLY Astra déjà sur le bureau (raw, filt_3m_ir, magician)
+```
+
+### API MapAnything (résumé)
+
+```python
+from mapanything.models import MapAnything
+from mapanything.utils.image import preprocess_inputs
+
+model = MapAnything.from_pretrained("facebook/map-anything").to(device)
+
+# Mode depth completion : RGB + depth Astra + intrinsics
+views = [{"img": img_tensor,          # (H,W,3) float [0,255]
+          "intrinsics": K_tensor,      # (3,3)
+          "depth_z": depth_m_tensor,   # (H,W) float mètres, 0 = invalide
+          "is_metric_scale": torch.tensor([True])}]
+
+preds = model.infer(preprocess_inputs(views), ...)
+pts3d_cam = preds[0]["pts3d_cam"]  # (B,H,W,3) coords caméra
+conf      = preds[0]["conf"]       # (B,H,W) score confiance
+```
+
+**Seuil confiance recommandé :** `conf >= 1.5` (valeur par défaut `p02_quick_compare.py`). À ajuster selon résultats visuels.
 
 ---
 
