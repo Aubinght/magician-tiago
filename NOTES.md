@@ -627,22 +627,79 @@ python tools/refusion_hires.py \
 ## 11e. Pistes RGB-only point cloud — post-P01
 
 **Contexte (2026-05-30) :** P01 archivé. Deux raisons d'explorer des alternatives RGB-only :
-1. Astra a un artefact barre IR (masqué par `--mask-rows 0 128`, mais des lignes depth sont perdues)
+1. Astra a un artefact barre IR (masqué par `--mask-rows 50 128 --mask-rows-2 0 15`, mais des lignes depth sont perdues)
 2. MASt3R produit des depth maps prédites — testées, résultats mauvais (voir ci-dessous)
+
+---
+
+### Synthèse conceptuelle — les 3 façons de produire des points 3D (2026-06-03)
+
+Il existe trois mécanismes fondamentalement différents pour obtenir des points 3D depuis les données du run :
+
+| Mécanisme | Comment ça marche | Entrée | Précision | Limitations |
+|---|---|---|---|---|
+| **Mesure physique (Astra)** | Temps de vol infrarouge : laser IR → rebond → distance calculée | Lumière IR | 1-2 mm | Artefact barre IR, ~48% pixels invalides (zones sans retour IR), portée ~3m |
+| **Triangulation multi-vues (MASt3R SfM)** | Deux images RGB d'angles différents → correspondances → triangulation géométrique (comme deux yeux) | Paires d'images RGB | ~1-5 cm | Besoin de loop closure pour éviter le drift en chaîne ; scale non métrique |
+| **Prédiction monoculaire (map-anything depth_z, Marigold…)** | Réseau neuronal qui devine la profondeur depuis une seule image | 1 image RGB | ~5-10 cm (bruyant) | Scale arbitraire par frame, zéro pixel invalide → bruit partout, monoculaire ≠ triangulation |
+
+**La règle clé :** triangulation (MASt3R, stéréo) >> mesure physique (Astra) >> prédiction monoculaire.  
+map-anything `pts3d_cam` en mode RGB-only est en réalité une **prédiction monoculaire** (un seul œil), pas de la triangulation — c'est pour ça que son scale est arbitraire par frame.
+
+---
+
+### Ce que fait exactement MASt3R Run 3 (pipeline `p01_dense_ply.py`)
+
+**Entrée :** uniquement les JPEGs RGB extraits par `p01_extract_frames.py` → `mast3r_frames/frame_XXXX.jpg`
+
+**Zéro depth Astra. Zéro poses RTAB-Map.**
+
+Étapes internes :
+1. `p01_run_mast3r.py` — MASt3R analyse 100 paires d'images RGB → pour chaque paire, trouve les correspondances de pixels et triangule → produit des `pts3d` locaux + poses internes
+2. `scene.compute_global_alignment()` — aligne toutes les paires dans un repère 3D commun (global bundle adjustment)
+3. `scene.get_pts3d()` — extrait les points 3D dans ce repère global (en unités MASt3R, non métriques)
+4. Scale estimé par Umeyama en comparant avec les centres caméra RTAB-Map
+
+**Pourquoi Run 3 > Run 1 (chrono sans loop closure) :** MASt3R en chaîne ouverte accumule un drift angulaire → la frame 0 et la frame 85 ne se rejoignent pas → pièce dupliquée. Les 15 paires de loop closure spatiales (dist <0.5m, angle <45°) referment la boucle → le bundle adjustment corrige le drift → la pièce reste cohérente.
+
+**Pourquoi Run 2 (réordonnement NN) était mauvais :** réordonner les frames par proximité XY ne garantit pas l'overlap visuel — deux positions proches peuvent regarder dans des directions opposées. L'ordre chronologique est naturellement bon (le robot avance, chaque frame voit ~80% de la précédente).
+
+---
 
 ### Conclusion générale — 2026-05-30 ✅
 
 **Le bottleneck n'est pas le capteur depth, c'est les poses RTAB-Map.**
 
-| Approche | Depth | Poses | Résultat |
+| Approche | Mécanisme depth | Poses | Résultat |
 |---|---|---|---|
-| **Astra + masque 0-128** | 1-2 mm ✓ | RTAB-Map ~3-7 cm drift | **Meilleur disponible** |
-| MASt3R `get_pts3d()` chron | Triangulation ~1-5 cm ✓✓ | MASt3R (pas de loop closure) | Beau mais ghost room |
-| MASt3R `get_pts3d()` reordered | Triangulation ~1-5 cm | MASt3R (loop closure partiel) | Décalé, inutilisable |
-| Hybride MASt3R + RTAB-Map poses | Triangulation ~1-5 cm | RTAB-Map ~3-7 cm drift | ≈ Astra + mask (pas mieux) |
-| map-anything monoculaire | ~5-10 cm (bruyant) | RTAB-Map ~3-7 cm drift | Bruyant, inutilisable |
+| **Astra + double masque** | Mesure physique 1-2mm | RTAB-Map ~3-7 cm drift | **Meilleur disponible (TSDF)** |
+| MASt3R `get_pts3d()` Run 1 chron | Triangulation ~1-5 cm | MASt3R (chaîne ouverte) | Beau mais ghost room |
+| MASt3R `get_pts3d()` Run 2 reordered | Triangulation ~1-5 cm | MASt3R (loop closure partiel) | ❌ Décalé, inutilisable |
+| **MASt3R `get_pts3d()` Run 3** (chron + loop closure spatial) | Triangulation ~1-5 cm | MASt3R (loop closure ✓) | ✅ **Meilleur RGB-only** |
+| Hybride MASt3R pts3d + poses RTAB-Map | Triangulation ~1-5 cm | RTAB-Map ~3-7 cm drift | ≈ Astra + mask (pas mieux) |
+| map-anything `depth_z` P02 | Prédiction monoculaire ~5-10 cm | RTAB-Map | ❌ Bruyant, inutilisable |
+| map-anything `pts3d_cam` RGB-only (1 frame) | Prédiction monoculaire dense | non métrique | Propre sur 1 frame, ⏳ non testé scène entière |
+| map-anything depth completion (RGB + Astra) | Prédiction monoculaire guidée | non métrique | Propre mais très sparse (~33k pts/frame) |
 
-**Pourquoi MASt3R `get_pts3d()` est si propre :** ce n'est PAS du depth monoculaire. C'est de la triangulation stéréo multi-vues sur 100 paires d'images — comme deux yeux. Chaque pixel est localisé en croisant plusieurs vues → précision ~1-5 cm, murs plats, zéro bruit. Fondamentalement différent de map-anything (un seul œil).
+**Pourquoi MASt3R `get_pts3d()` est si propre :** triangulation multi-vues = plusieurs images contraignent chaque point géométriquement. Fondamentalement différent de map-anything qui prédit depuis un seul œil.
+
+**Résultat clé :** MASt3R Run 3 (loop closure spatial automatique) dépasse visuellement l'Astra + mask — pièce propre, surfaces lisses, zéro artefact IR — avec uniquement les 86 images RGB. 15 paires bien choisies suffisent sur RTX 2070 8 GB.
+
+**Pour aller encore plus loin :**
+- MASt3R avec ≥ 500 paires → ≥ 16 GB VRAM (RTX 2070 insuffisant)
+- Améliorer les poses RTAB-Map (meilleure calibration, plus d'inliers, FK amélioré)
+
+### Observations map-anything par frame — p02_quick_compare (2026-06-03, snapshot 193047)
+
+**`ma_depthcompl` (depth completion = RGB + Astra)** : propre mais très sparse (~33k pts/frame vs ~100k+ Astra filtré). Moins de pixels que l'Astra + masque 50-128 + 0-15. La depth Astra sert de guide mais ne densifie pas — map-anything conserve sa confiance native, qui est basse sans triangulation.
+
+**`ma_rgbonly` (RGB-only, sans depth Astra)** : très complet (~180k pts/frame), murs très nets, voit plus loin que l'Astra (Astra limité à ~3m valides, map-anything voit jusqu'à ~8m). Géométrie propre sur une frame. Scale non métrique (arbitraire par frame sans pose ni is_metric_scale).
+
+**→ Piste P03 non testée : `pts3d_cam` RGB-only + scale ancré sur Astra + poses RTAB-Map**
+- Prendre `pts3d_cam` map-anything RGB-only pour chaque frame (propre, dense, > 3m)
+- Estimer le scale par frame via les pixels Astra valides hors zone IR (régression médiane)
+- Appliquer la pose RTAB-Map cam2world → coords monde
+- Fusionner les 86 frames → nuage scène
+- Avantage : combinerait la richesse géométrique map-anything + scale Astra + loop closure RTAB-Map
 
 **Pourquoi l'hybride MASt3R + RTAB-Map ne résout pas le problème :** même avec des pts3d MASt3R précis en coords caméra, les reprojeter dans le monde via poses RTAB-Map hérite du drift RTAB-Map (~3-7 cm). Le résultat serait similaire à l'Astra + mask, sans amélioration nette.
 
@@ -718,38 +775,66 @@ python tools/p01_dense_ply.py mast3r_frames_reordered/ \
   --conf-thr 1.5 --voxel 0.01
 ```
 
-### Run 3 — paires loop closure spatiales (position + angle) — EN COURS 2026-05-30
+### Run 3 — paires loop closure spatiales (position + angle) (2026-05-30) ✅ MEILLEUR RÉSULTAT
 
-**Pourquoi c'est mieux que Run 2 :**
-- Run 2 : réordonnement spatial → proximité XY ≠ overlap visuel → paires faibles
-- Run 3 : ordre chronologique conservé (overlap naturel) + 15 paires sélectionnées sur **position ET direction caméra** (dist <0.5m, angle <45°)
+**Résultat visuel :** pièce à la bonne échelle, surfaces presque sans décalage, beaucoup de détails, zéro artefact IR barre. Qualité nettement supérieure à l'Astra + masque sur le plan visuel.
 
-**Paires loop closure identifiées (top candidats) :**
-- `(24,59)` : 0.01m, angle 1° → parfait (même position, même direction exacte)
-- `(25,61)`, `(26,61)`, `(30,62)` : <0.05m, angle 30°
-- `(21,55)` : 0.07m, angle 44° (borderline mais utile)
-- **24 candidats valides** au total, 15 sélectionnés distribués sur la trajectoire
+**Fichiers :**
+- `mast3r_frames/mast3r_dense_v01cm_conf1p5.ply` — Run 3 (103 MB, garder local / clé USB)
+- `mast3r_frames/mast3r_dense_v01cm_conf1p5_run1_chron.ply` — Run 1 pour comparaison
 
-**Implémentation :** `_compute_loop_closure_pairs()` dans `p01_run_mast3r.py` — priorité haute dans la sélection (avant skip-2/skip-5). Cache vidé + relancé sur `mast3r_frames/` (chronologique).
-
+**Visualiser :**
 ```bash
-# Commande lancée (EN COURS) :
-PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
-conda run -n cloudspace python tools/p01_run_mast3r.py \
-  Results_frames_magician/20/05_18h33/mast3r_frames/ \
-  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
-  --max_pairs 100 --chunk_size 20
-# Puis :
-python tools/p01_dense_ply.py Results_frames_magician/20/05_18h33/mast3r_frames/ \
-  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
-  --conf-thr 1.5 --voxel 0.01
+conda activate cloudspace
+python -c "
+import open3d as o3d
+pcd = o3d.io.read_point_cloud('Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_dense_v01cm_conf1p5.ply')
+o3d.visualization.draw_geometries([pcd])
+"
 ```
 
-**Résultat :** ✅ **SUCCÈS — meilleur résultat RGB-only obtenu (2026-05-30)**
-- 3.99M points, bounds Z [-5.76, 4.95] (10.7m range vs 16.6m Run 1 → ghost room très réduit)
-- Pièce à la bonne échelle, surfaces presque sans décalage, beaucoup de détails, zéro artefact IR
-- Fichier : `mast3r_frames/mast3r_dense_v01cm_conf1p5.ply` (103 MB — trop lourd pour git, garder local)
-- Run 1 sauvegardé : `mast3r_frames/mast3r_dense_v01cm_conf1p5_run1_chron.ply`
+**Métriques :**
+- 3.99M points (voxel 1 cm), loss finale 0.0293
+- Bounds Z [-5.76, 4.95] (range 10.7m — ghost room très réduit vs 16.6m Run 1)
+- 15 paires loop closure actives, scores 59–64 (overlap visuel confirmé)
+
+**Ce qui est entré dans ce résultat :**
+- **Entrée :** uniquement 86 images RGB (`mast3r_frames/frame_0000.jpg` → `frame_0085.jpg`)
+- **Aucune depth Astra, aucune pose RTAB-Map, aucune intrinsèque explicite**
+- **Modèle :** MASt3R `AsymmetricMASt3R ViT-Large BaseDecoder 512` (checkpoint local)
+
+**Ce que MASt3R fait :**
+1. **Inférence pairwise** — pour chaque paire (i,j), triangulation stéréo : compare les deux images comme deux yeux → prédit pts3d locaux
+2. **Alignement global** (`PointCloudOptimizer`, 150 iter) — optimise toutes les poses simultanément pour satisfaire toutes les contraintes → cohérence globale
+
+**Pourquoi Run 3 > Run 1 (chrono sans loop closure) :** Run 1 = chaîne ouverte, drift en bout → ghost room. Run 3 = 15 paires "ponts" sélectionnées sur **position robot ET direction caméra** (dist <0.5m, angle <45°, gap >20 frames) ferment la boucle → l'optimiseur contraint les deux extrémités → une seule pièce.
+
+**Paires loop closure sélectionnées (top candidats) :**
+- `(24,59)` : 0.01m, angle 1° — même position, même direction exacte
+- `(25,61)`, `(26,61)`, `(30,62)` : <0.05m, angle 30°
+- `(21,55)` : 0.07m, angle 44°
+- 24 candidats valides au total, 15 retenus distribués sur la trajectoire
+
+**Workflow complet pour régénérer sur un autre run :**
+```bash
+# Étape 1 — extraction frames (n'importe quelle machine)
+python tools/p01_extract_frames.py <scan_dir>/scan_log.json
+
+# Étape 2 — inférence MASt3R (Linux GPU, ~2 min)
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+conda run -n cloudspace python tools/p01_run_mast3r.py \
+  <scan_dir>/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --max_pairs 100 --chunk_size 20
+# → sélection automatique 85 consécutives + 15 loop closure spatiales
+
+# Étape 3 — nuage dense (Linux GPU, ~2 min)
+conda run -n cloudspace python tools/p01_dense_ply.py \
+  <scan_dir>/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --conf-thr 1.5 --voxel 0.01 --tag run3_lc
+# → mast3r_dense_v01cm_conf1p5_run3_lc.ply
+```
 
 ---
 
