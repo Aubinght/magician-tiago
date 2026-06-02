@@ -14,19 +14,36 @@ Usage
     conda activate cloudspace
     python tiago_integration/run_real.py \\
         --host 10.68.0.1 \\
-        --config configs/test/test_tiago_room_config.json \\
-        --output_dir output_real/
+        --config configs/test/test_tiago_room_config.json
+
+    # Avec output_dir explicite (sinon auto-généré dans Results_frames_magician/)
+    python tiago_integration/run_real.py --host 10.68.0.1 \\
+        --output_dir Results_frames_magician/DD/MM_HHhMM/
 
 Arguments
 ---------
---host            : IP du robot TIAGo (défaut : 10.68.0.1)
---user            : Utilisateur SSH (défaut : pal)
--c / --config     : Config JSON (défaut : test_tiago_room_config.json)
---output_dir      : Répertoire pour .pt intermédiaires et résultats
---n_poses         : Surcharge params.n_poses_in_trajectory
---start_cam_idx   : Index de la pose de départ dans la grille MAGICIAN
---no_tsdf         : Désactiver l'intégration TSDF
---no_interactive  : Désactiver la confirmation manuelle avant chaque pose
+--host              : IP du robot TIAGo (défaut : 10.68.0.1)
+--user              : Utilisateur SSH (défaut : pal)
+-c / --config       : Config JSON (défaut : test_tiago_room_config.json)
+--output_dir        : Répertoire de sortie (défaut : auto Results_frames_magician/DD/MM_HHhMM/)
+--n_poses           : Surcharge params.n_poses_in_trajectory
+--start_cam_idx     : Index de la pose de départ dans la grille MAGICIAN
+--no_tsdf           : Désactiver l'intégration TSDF
+--no_interactive    : Désactiver la confirmation manuelle avant chaque pose
+--save_tsdf_every N : Dumper un PLY TSDF partiel tous les N steps (0 = désactivé)
+
+Structure de sortie (dans output_dir/)
+--------------------------------------
+    frame_XXXX.pt           ← captures RGB-D + pose MAGICIAN
+    scan_log.json           ← poses RTAB-Map + chemins images (incrémental)
+    real_run_summary.json   ← stats run (incrémental, partial=true en cours)
+    decisions_log.json      ← décisions beam search par step (incrémental)
+    imagined_gaussians/     ← PLY imagined gaussians par step
+        step_0000.ply
+        step_0001.ply …
+    tsdf_snapshots/         ← PLY TSDF partiel tous les N steps (si --save_tsdf_every)
+        tsdf_step_0005.ply …
+    frames_cache/           ← frames synthétiques MAGICIAN (vide en mode réel)
 """
 
 from __future__ import annotations
@@ -290,7 +307,8 @@ def main():
                         help="Utilisateur SSH (défaut : pal)")
     parser.add_argument("-c", "--config",
                         default="configs/test/test_tiago_room_config.json")
-    parser.add_argument("--output_dir", default="output_real")
+    parser.add_argument("--output_dir", default=None,
+                        help="Répertoire de sortie (défaut : auto Results_frames_magician/DD/MM_HHhMM/)")
     parser.add_argument("--n_poses",    type=int, default=None)
     parser.add_argument("--start_cam_idx", type=int, default=None)
     parser.add_argument("--no_tsdf",    action="store_true")
@@ -298,7 +316,18 @@ def main():
                         help="Désactiver la confirmation manuelle (mode autonome total).")
     parser.add_argument("--view", action="store_true",
                         help="Ouvrir une fenêtre Open3D de visualisation temps réel du TSDF.")
+    parser.add_argument("--save_tsdf_every", type=int, default=0,
+                        help="Dumper un PLY TSDF dans tsdf_snapshots/ tous les N steps (0 = désactivé).")
     args = parser.parse_args()
+
+    # ── Output dir auto-timestampé ─────────────────────────────────────────────
+    if args.output_dir is None:
+        now = datetime.datetime.now()
+        args.output_dir = os.path.join(
+            _ROOT, "Results_frames_magician",
+            now.strftime("%d"),
+            now.strftime("%m_%Hh%M"),
+        )
 
     interactive = not args.no_interactive
 
@@ -428,22 +457,26 @@ def main():
                 live_viewer = LiveViewer()
                 print("[LiveView] Fenêtre ouverte — se met à jour après chaque capture.")
 
+        imagined_gaussians_dir = os.path.join(args.output_dir, "imagined_gaussians")
+
         with torch.no_grad():
             results = compute_magician_trajectory_tiago(
                 params, macarons, camera,
                 gt_scene, surface_scene, proxy_scene, covered_scene,
                 mesh=None, intersector=None,
                 device=device, settings=settings,
-                test_resolution       = test_resolution,
-                use_perfect_depth_map = False,
-                compute_collision     = False,
-                tsdf                  = tsdf,
-                bridge                = bridge,
-                capture_fn            = capture_fn,
-                camera_intrinsics     = intrinsics,
-                output_dir            = args.output_dir,
-                interactive           = interactive,
-                live_viewer           = live_viewer,
+                test_resolution        = test_resolution,
+                use_perfect_depth_map  = False,
+                compute_collision      = False,
+                tsdf                   = tsdf,
+                bridge                 = bridge,
+                capture_fn             = capture_fn,
+                camera_intrinsics      = intrinsics,
+                output_dir             = args.output_dir,
+                interactive            = interactive,
+                live_viewer            = live_viewer,
+                imagined_gaussians_dir = imagined_gaussians_dir,
+                save_tsdf_every        = args.save_tsdf_every,
             )
 
         if live_viewer is not None:

@@ -28,6 +28,7 @@
 | **11d** | [Pipeline P01 — MASt3R pose refinement](#11d-pipeline-p01--raffinement-de-pose-via-mast3r-2026-05-29) | ❌ Archivé (voir résultats) |
 | **11e** | [Pistes RGB-only point cloud](#11e-pistes-rgb-only-point-cloud--post-p01) | ⏳ À explorer |
 | **11f** | [Pipeline P02 — MapAnything depth completion](#11f-pipeline-p02--depth-completion-via-mapanything) | ⏳ En cours (comparaison rapide) |
+| **11h** | [Structure sortie run_real.py](#11h-structure-de-sortie-run_realpy--2026-06-03) | Référence → `docs/` |
 | **12** | [Modules non exploités](#12-modules-tiago-disponibles-non-exploités-pistes-futures) | Pistes futures |
 | **13** | [Config scène réelle](#13-configuration-scène-réelle) | Référence |
 | **14** | [Commandes REPL](#14-commandes-repl-mainpy) | Référence |
@@ -126,11 +127,15 @@ python tiago_integration/run_dry_run.py \
   --n_poses 5
 
 # Robot réel (depuis machine Linux sur le même réseau que TIAGo)
+# → output auto-généré dans Results_frames_magician/DD/MM_HHhMM/
 conda activate cloudspace
 python tiago_integration/run_real.py \
   --host 10.68.0.1 \
-  --n_poses 5 \
-  --output_dir output_real/
+  --n_poses 5
+# Options utiles :
+#   --save_tsdf_every 5  → dump PLY TSDF tous les 5 steps dans tsdf_snapshots/
+#   --output_dir chemin/ → surcharge le répertoire auto-généré
+#   --no_interactive     → mode autonome total (pas de confirmation)
 # interactive=True par défaut :
 #   [ENTRÉE] confirmer → navigation + capture (pose_i++)
 #   [s]      passer   → PAS de navigation, PAS de capture, pose_i++ quand même,
@@ -139,9 +144,18 @@ python tiago_integration/run_real.py \
 #                       → les autres orientations à la même position robot restent proposables.
 #   [v]      voir nuage → ouvre Open3D (bloquant jusqu'à fermeture fenêtre)
 #   [q]      quitter   → arrêt propre, génère PLY + mesh
-# --no_interactive pour mode autonome total
 # À la fin : génère automatiquement scan_final_hires_v02cm.ply + mesh dans output_dir/
+
+# Structure de sortie (tous les fichiers survivent à un crash) :
+#   frame_XXXX.pt          ← captures RGB-D + pose MAGICIAN
+#   scan_log.json          ← poses RTAB-Map + chemins images (incrémental)
+#   real_run_summary.json  ← stats + skipped_poses + failed_base_keys (incrémental)
+#   decisions_log.json     ← décisions beam search par step (incrémental)
+#   imagined_gaussians/    ← PLY gaussians avant chaque navigation
+#   tsdf_snapshots/        ← PLY TSDF périodique (si --save_tsdf_every N)
 ```
+
+→ Format détaillé de chaque fichier : [docs/run_real_output_structure.md](docs/run_real_output_structure.md)
 
 ---
 
@@ -953,6 +967,85 @@ conf      = preds[0]["conf"]       # (B,H,W) score confiance
 ```
 
 **Seuil confiance recommandé :** `conf >= 1.5` (valeur par défaut `p02_quick_compare.py`). À ajuster selon résultats visuels.
+
+---
+
+## 11g. Pipeline P03 — map-anything `pts3d_cam` RGB-only + scale Astra + poses RTAB-Map (2026-06-03)
+
+**Motivation :** `p02_quick_compare` a révélé que `pts3d_cam` en mode RGB-only donne ~180k points/frame, murs très nets, portée > 3m — bien plus dense que `depth_z` (P02) ou l'Astra masquée. Contrairement à P02 qui utilisait les depth maps prédites (mauvaises), P03 utilise les `pts3d_cam` directement comme nuage caméra, avec scale ancré sur les pixels Astra valides.
+
+**Différence clé vs P02 :** P02 = depth maps 2D → TSDF. P03 = pts3d 3D en espace caméra → projection monde directe par multiplication de matrice.
+
+### Stratégie
+
+Pour chaque frame :
+1. `map-anything` RGB-only + intrinsèques Astra → `pts3d_cam` (H_out×W_out×3, scale arbitraire)
+2. **Scale estimation par frame** : `scale = median(Z_astra[valide] / Z_ma_resized[valide])` — pixels Astra hors barre IR, `<=3m`
+3. `pts3d_cam * scale` → coords caméra métriques
+4. `T_cam2world @ pts3d_cam_metric` → coords monde
+5. Filtre : `conf >= p10`, `Z_metric in (0, depth_max]`
+6. Concaténation naïve de toutes les frames (pas de TSDF)
+
+**Script :** `tools/p03_mapanything_scene.py`
+
+```bash
+# Env mapanything (Python 3.11)
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+/home/tiago/miniforge/envs/mapanything/bin/python tools/p03_mapanything_scene.py \
+    Results_frames_magician/20/05_18h33/scan_log.json \
+    --stride 9 --depth-max 6.0 \
+    --out /tmp/p03_10frames.ply
+# Options : --stride N | --max-frames N | --depth-max M | --voxel M | --conf-percentile N
+
+# Visualiser :
+conda activate cloudspace && python /tmp/show_ply.py /tmp/p03_10frames.ply
+```
+
+### Observations (2026-06-03)
+
+**Test 5 frames (stride=10, depth-max=3m) :**
+- 92k points, beaucoup de détails, mais décalage visible entre frames
+- Scale instable : 0.68–1.03 m/unit sur 5 frames (35% de variation)
+- Cause : estimation médiane sur pixels Astra valides → sensible au nombre d'ancres (frame 0 : 922 pixels seulement)
+- Fusion = concaténation brute, pas de TSDF → overlaps non gérés
+
+**Test 5 frames distribuées (stride=10, depth-max=6m) :**
+- 910k points (~182k/frame) — beaucoup plus dense grâce au depth-max élargi
+- Décalage toujours visible (scale instable + drift RTAB-Map)
+
+**⏳ Test 10 frames distribuées (stride=9, depth-max=6m) — EN COURS**
+
+### Limites identifiées
+
+| Limite | Cause | Piste fix |
+|---|---|---|
+| Scale instable par frame | Estimation médiane sur pixels Astra (peu nombreux pour certaines frames) | Utiliser régression pondérée, ou mean shift, ou confiance Astra |
+| Décalage entre frames | Scale instable + drift RTAB-Map ~3-7cm | TSDF pour lisser les overlaps |
+| Fusion = concaténation brute | Pas de TSDF dans l'env mapanything | Exporter pts + poses, fuser en cloudspace |
+| Conf p10 trop bas sur certaines frames | Conf concentrée à 1.0 (plafond RGB-only) | Garder conf_thr ≥ 1.0 minimum |
+
+---
+
+## 11h. Structure de sortie run_real.py (2026-06-03)
+
+**Output dir auto-généré** : `Results_frames_magician/DD/MM_HHhMM/` (horodatage au lancement).
+
+**Fichiers sauvegardés à chaque step, même si crash :**
+
+| Fichier | Contenu | Fréquence d'écriture |
+|---|---|---|
+| `frame_XXXX.pt` | RGB-D + pose MAGICIAN (PyTorch dict) | Après chaque capture |
+| `scan_log.json` | Poses RTAB-Map + chemins images | Après chaque capture |
+| `real_run_summary.json` | Stats, coverage, skipped_poses, failed_base_keys | Après chaque `pose_i++` |
+| `decisions_log.json` | Décision beam search par step (pose choisie, score, n_gaussians, nav_result) | Après chaque navigation |
+| `imagined_gaussians/step_XXXX.ply` | Proxy points avec occ>0.5, colorés rouge/bleu par novelty | Avant chaque navigation |
+| `tsdf_snapshots/tsdf_step_XXXX.ply` | PLY TSDF courant (si `--save_tsdf_every N`) | Tous les N steps |
+
+**`decisions_log.json` — champs clés par step :** `step`, `n_gaussians`, `n_unseen`, `chosen_pose_ros` (x_m, y_m, theta_deg, tilt_deg), `chosen_score`, `t_beam_s`, `nav_result` ("success"/"failed"/"skipped_interactive").
+
+**`imagined_gaussians/step_XXXX.ply` — encodage couleur :** rouge = jamais vu (novelty<0.5, cible du planner), bleu = déjà vu (novelty=1), luminosité ∝ opacity (certitude d'occupation).
+
+→ Format complet de chaque fichier : [docs/run_real_output_structure.md](docs/run_real_output_structure.md)
 
 ---
 

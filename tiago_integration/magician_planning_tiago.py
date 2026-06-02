@@ -191,6 +191,7 @@ def compute_magician_trajectory_tiago(
     live_viewer=None,
     imagined_gaussians_dir: Optional[str] = None,
     replay_pose_sequence: Optional[list] = None,
+    save_tsdf_every: int = 0,
 ):
     """
     Remplaçant drop-in de compute_magician_trajectory adapté pour TIAGo.
@@ -462,11 +463,81 @@ def compute_magician_trajectory_tiago(
             'beam_search_time'      : _s(_t_beam_list),
             'total_compute_s'       : round(time.perf_counter() - _t_run_start, 1),
             'n_captures'            : len(getattr(capture_fn, '_entries', [])),
+            # Poses exclues de la navigation
+            'skipped_poses'         : [list(k) for k in _skipped_poses],
+            'failed_base_keys'      : [list(k) for k in _failed_base_keys],
         }
         _spath = os.path.join(output_dir, "real_run_summary.json")
         os.makedirs(output_dir, exist_ok=True)
         with open(_spath, 'w') as _f:
             json.dump(data, _f, indent=2)
+
+    # ── Log des décisions beam search (incrémental) ───────────────────────────
+
+    _decisions: list = []
+
+    def _save_decisions_log() -> None:
+        """Écrase decisions_log.json après chaque step — log incrémental anti-crash."""
+        if not output_dir or not _decisions:
+            return
+        _dpath = os.path.join(output_dir, "decisions_log.json")
+        os.makedirs(output_dir, exist_ok=True)
+        with open(_dpath, 'w') as _f:
+            json.dump(_decisions, _f, indent=2)
+
+    def _make_decision_entry(
+        step: int,
+        n_gaussians: int,
+        n_unseen: int,
+        n_candidates: int,
+        beam_steps_done: int,
+        next_idx,
+        next_pose,
+        chosen_score,
+        t_beam_s,
+    ) -> dict:
+        """Construit une entrée decisions_log pour un step donné."""
+        entry = {
+            'step'            : step,
+            'n_gaussians'     : n_gaussians,
+            'n_unseen'        : n_unseen,
+            'n_beam_candidates': n_candidates,
+            'beam_steps_done' : beam_steps_done,
+            'chosen_score'    : round(chosen_score, 4) if chosen_score is not None else None,
+            't_beam_s'        : round(t_beam_s, 2) if t_beam_s is not None else None,
+            'nav_result'      : None,    # rempli après navigation
+        }
+        # Index et pose MAGICIAN
+        if next_idx is not None:
+            try:
+                entry['chosen_pose_idx'] = next_idx.cpu().tolist() if hasattr(next_idx, 'cpu') else list(next_idx)
+            except Exception:
+                entry['chosen_pose_idx'] = None
+        else:
+            entry['chosen_pose_idx'] = None
+
+        if next_pose is not None:
+            try:
+                pose_list = next_pose.cpu().tolist() if hasattr(next_pose, 'cpu') else list(next_pose)
+                entry['chosen_pose_magician'] = [round(v, 3) for v in pose_list]
+            except Exception:
+                entry['chosen_pose_magician'] = None
+            # Conversion ROS
+            try:
+                from tiago_commandes.magician_bridge import magician_goal_to_tiago as _m2t
+                goal = _m2t(tuple(next_pose.cpu().numpy()))
+                entry['chosen_pose_ros'] = {
+                    'x_m'      : round(goal.x_ros, 3),
+                    'y_m'      : round(goal.y_ros, 3),
+                    'theta_deg': round(math.degrees(goal.theta_ros), 1),
+                    'tilt_deg' : round(math.degrees(goal.head_tilt_rad), 1),
+                }
+            except Exception:
+                pass
+        else:
+            entry['chosen_pose_magician'] = None
+
+        return entry
 
     # ── Boucle principale ─────────────────────────────────────────────────────
 
@@ -668,6 +739,7 @@ def compute_magician_trajectory_tiago(
             remaining_steps  = params.n_poses_in_trajectory + 1 - history_length
             print(f"Beam search remain: {remaining_steps} steps")
 
+        _last_beam_n_candidates = 0   # nb candidats scorés au dernier beam step
         initial_pose_idx = camera.cam_idx
         beams = [{
             'trajectory'         : [],
@@ -791,6 +863,7 @@ def compute_magician_trajectory_tiago(
 
                 all_candidates.sort(key=lambda x: x['total_coverage_gain'], reverse=True)
                 beams = all_candidates[:beam_width]
+                _last_beam_n_candidates = len(all_candidates)
                 print(
                     f"Top {min(beam_width, len(all_candidates))} beams "
                     f"from {len(all_candidates)} candidates"
@@ -890,6 +963,18 @@ def compute_magician_trajectory_tiago(
         next_pose, _    = camera.get_pose_from_idx(next_idx)
         print(f"move one step: pose_idx = {next_idx}")
 
+        _decision = _make_decision_entry(
+            step             = pose_i,
+            n_gaussians      = n_points,
+            n_unseen         = int((novelty_values < 0.5).sum()),
+            n_candidates     = _last_beam_n_candidates,
+            beam_steps_done  = params.beam_steps if not _skip_beam else 0,
+            next_idx         = next_idx,
+            next_pose        = next_pose,
+            chosen_score     = beams[0]['total_coverage_gain'] if beams else None,
+            t_beam_s         = _t_beam_list[-1] if _t_beam_list else None,
+        )
+
         # ── Navigation + capture ──────────────────────────────────────────────
         if bridge is not None:
             # ── Mode interactif : confirmation avant d'envoyer le robot ──────
@@ -924,6 +1009,9 @@ def compute_magician_trajectory_tiago(
                         _skipped_poses.add(_pose_key(next_idx))
                         _n_skipped_interactive += 1
                         print(f"[MAGICIAN] Pose {next_idx} passée (exclue pour ce run).")
+                        _decision['nav_result'] = 'skipped_interactive'
+                        _decisions.append(_decision)
+                        _save_decisions_log()
                         pose_i += 1
                         _save_partial_summary()
                         _interactive_result = 'skip'
@@ -1045,6 +1133,27 @@ def compute_magician_trajectory_tiago(
                             f"[Maillon4] Capture échouée à la pose {pose_i+1} — "
                             "réutilisation de la frame précédente."
                         )
+
+                _decision['nav_result'] = 'success'
+                _decisions.append(_decision)
+                _save_decisions_log()
+
+                # ── TSDF snapshot périodique ───────────────────────────────────
+                if (save_tsdf_every > 0 and tsdf is not None
+                        and (pose_i + 1) % save_tsdf_every == 0):
+                    try:
+                        import open3d as o3d
+                        _tsdf_snap_dir = os.path.join(output_dir, "tsdf_snapshots")
+                        os.makedirs(_tsdf_snap_dir, exist_ok=True)
+                        _tsdf_pts = tsdf.extract_point_cloud()
+                        _tsdf_np  = _tsdf_pts.cpu().numpy() if hasattr(_tsdf_pts, 'cpu') else _tsdf_pts
+                        _pcd = o3d.geometry.PointCloud()
+                        _pcd.points = o3d.utility.Vector3dVector(_tsdf_np[:, :3])
+                        _snap_path = os.path.join(_tsdf_snap_dir, f"tsdf_step_{pose_i+1:04d}.ply")
+                        o3d.io.write_point_cloud(_snap_path, _pcd)
+                        print(f"[TSDF snap] {_tsdf_np.shape[0]} pts → {_snap_path}")
+                    except Exception as _e:
+                        print(f"[TSDF snap] Erreur : {_e}")
             else:
                 _n_nav_failed += 1
                 pose_arr = tuple(next_pose.cpu().numpy())
@@ -1055,6 +1164,9 @@ def compute_magician_trajectory_tiago(
                     f"[Maillon4] Navigation échouée pour la pose {next_idx} — "
                     f"blacklistée (idx + base {bk})."
                 )
+                _decision['nav_result'] = 'failed'
+                _decisions.append(_decision)
+                _save_decisions_log()
                 continue  # échec : ne compte pas comme une pose réalisée
 
         else:
