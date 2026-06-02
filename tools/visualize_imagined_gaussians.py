@@ -86,10 +86,9 @@ def load_and_preprocess_frame(pt_path: str, device, params):
     R     = frame['R'].to(device)      # (1, 3, 3)
     T     = frame['T'].to(device)      # (1, 3)
 
-    # Masque artefact barre IR Orbbec Astra S (double zone, standard 2026-05-21)
+    # Artefact barre IR Orbbec Astra S — masque y=0–127
     if depth.shape[1] == 480:
-        mask[:, 50:128, :, :] = False
-        mask[:,  0: 15, :, :] = False
+        mask[:, 0:128, :, :] = False
 
     tgt_h, tgt_w = params.image_height, params.image_width
     if depth.shape[1] != tgt_h or depth.shape[2] != tgt_w:

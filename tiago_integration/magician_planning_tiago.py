@@ -352,14 +352,11 @@ def compute_magician_trajectory_tiago(
         R     = frame['R'].to(device)      # (1, 3, 3)
         T     = frame['T'].to(device)      # (1, 3)
 
-        # Artefact barre IR Orbbec Astra S — deux zones (résolution native H=480).
-        # Barre principale y=50–127 : ~65–80 lignes, présente ~90% des frames.
-        # Bande top y=0–14    : fine, présente ~7% des frames (tilt±30° surtout).
-        # Sans ce masque : faux points polluent covered_scene, surface_scene, SconeOcc.
+        # Artefact barre IR Orbbec Astra S — masque y=0–127 (résolution native H=480).
+        # Couvre la barre principale (variable y≈50–127) et la bande top (y=0–14).
         # → analyse complète : docs/depth_bar_artifact.md
         if depth.shape[1] == 480:
-            mask[:, 50:128, :, :] = False
-            mask[:,  0: 15, :, :] = False
+            mask[:, 0:128, :, :] = False
 
         tgt_h, tgt_w = params.image_height, params.image_width
         if depth.shape[1] != tgt_h or depth.shape[2] != tgt_w:

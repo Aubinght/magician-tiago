@@ -10,7 +10,7 @@ Comparaisons effectuées sur le scan `Results_frames_magician/20/05_18h33/` (86 
 |---|---|---|
 | `--voxel` | **0.01** (1 cm) | Nettement meilleur que 2cm, détails fins visibles |
 | `--depth-max` | **3.0** | Nettement meilleur que 6m — Astra S trop bruyant au-delà |
-| `--mask-rows` | **62 128** | Supprime l'artefact barre IR (couvre toutes positions observées) |
+| `--mask-rows` | **0 128** | Supprime l'artefact barre IR (toute la zone haute y=0–127) |
 | Frames tilt | **garder** (pas de filtre) | Qualité identique avec ou sans tilt, version avec tilt plus complète |
 | `--bilateral` | **non** | Aucune différence visuelle mesurée — inutile |
 | mesh `--depth` | **7** | Anti-bulles, rapide |
@@ -20,18 +20,13 @@ Comparaisons effectuées sur le scan `Results_frames_magician/20/05_18h33/` (86 
 **Commande de référence :**
 ```bash
 python3 tools/refusion_hires.py output_dir/scan_log.json \
-  --voxel 0.01 --depth-max 3.0 --mask-rows 62 128 --no-mesh --no-view
+  --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view
 
 python3 tools/make_mesh_from_scan.py \
-  output_dir/scan_final_hires_v01cm_dmax30dm_norows62-128.ply \
+  output_dir/scan_final_hires_v01cm_dmax30dm_norows0-128.ply \
   --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view \
-  --output output_dir/scan_final_hires_v01cm_dmax30dm_norows62-128_q035_mesh.ply
+  --output output_dir/scan_final_hires_v01cm_dmax30dm_norows0-128_q035_mesh.ply
 ```
-
-**Fichiers de référence (scan 20/05_18h33) :**
-- Meilleur nuage : `scan_final_hires_v01cm_dmax30dm_norows62-128.ply` (1 735k pts)
-- Meilleur mesh : `scan_final_hires_v01cm_dmax30dm_norows62-128_q035_mesh.ply` (35k triangles)
-- Honorable mention (mesh très propre) : `scan_final_hires_v01cm_dmax30dm_bilateral_norows64-123_q035_mesh.ply`
 
 ---
 
@@ -53,7 +48,7 @@ python3 tools/make_mesh_from_scan.py \
 - Décalage max observé : **33 px** (y=64 vs y=97) à tilt identique (0°)
 - La barre se déplace probablement selon l'interaction projecteur IR ↔ surfaces de la scène
 
-**Masque recommandé : `--mask-rows 62 128`** — couvre tous les cas observés avec marge de 2–5 px.
+**Masque recommandé : `--mask-rows 0 128`** — couvre toute la zone haute y=0–127.
 
 **Méthode de détection :** profil médian par ligne. Signature : rupture brutale de profondeur (> 0.25 m) sur une ligne, valeur plate sur 50–65 lignes consécutives, n_valid ≥ 500 (pleine largeur).
 

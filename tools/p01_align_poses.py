@@ -215,7 +215,7 @@ def align(frames_dir: Path) -> None:
     scan_dir = frames_dir.parent
     print(f"    python tools/refusion_hires.py {scan_dir}/scan_log.json \\")
     print(f"      --override-poses {out_path} \\")
-    print(f"      --voxel 0.01 --depth-max 3.0 --mask-rows 50 128 --mask-rows-2 0 15 --no-mesh --no-view")
+    print(f"      --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view")
 
 
 def main() -> None:

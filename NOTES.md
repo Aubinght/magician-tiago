@@ -376,8 +376,8 @@ python3 tools/make_mesh_from_scan.py \
 **`tools/refusion_hires.py`** — Re-fusion TSDF haute résolution
 ```bash
 python3 tools/refusion_hires.py scan_log.json \
-  --voxel 0.01 --depth-max 3.0 --mask-rows 50 128 --mask-rows-2 0 15 --no-mesh --no-view
-# Options : --voxel | --depth-max | --mask-rows R1 R2 | --mask-rows-2 R1 R2 | --max-tilt-deg | --max-frames N | --no-mesh | --no-view
+  --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view
+# Options : --voxel | --depth-max | --mask-rows R1 R2 | --max-tilt-deg | --max-frames N | --no-mesh | --no-view
 ```
 
 **`tools/correct_and_refuse.py`** — Correction poses par détection sol + re-fusion
@@ -488,23 +488,22 @@ Résultat : `step_0000.ply`, `step_0001.ply`, … `step_0050.ply` dans `imagined
 ```bash
 # Nuage
 python3 tools/refusion_hires.py scan_log.json \
-  --voxel 0.01 --depth-max 3.0 --mask-rows 50 128 --mask-rows-2 0 15 --no-mesh --no-view
+  --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view
 # Mesh
 python3 tools/make_mesh_from_scan.py \
   scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15.ply \
   --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view --output mesh.ply
 ```
 
-**Artefact barre IR Orbbec Astra S — deux zones distinctes (analyse view_annotations, 2026-05-21) :**
+**Artefact barre IR Orbbec Astra S — masque y=0–127 (révisé 2026-06-02) :**
 
-| Zone | Lignes | Caractéristiques | Masque |
-|---|---|---|---|
-| **Bande top** | y = 0–15 | Fine, pleine largeur, présente ~7% des frames (tilt=+30° et certains tilt=0°) | `--mask-rows-2 0 15` |
-| **Barre principale** | y = 50–128 | ~65–80 lignes, pleine largeur, présente dans ~90% des frames, variable en position | `--mask-rows 50 128` |
+| Zone | Lignes | Masque |
+|---|---|---|
+| Barre IR (toutes positions) | y = 0–127 | `--mask-rows 0 128` |
 
-Le masque précédent `62 128` était insuffisant : la barre démarre dès y≈52 sur plusieurs frames (notamment frame 62 / timestamp 192206, tilt=−30° — cas le plus sévère observé). Analyse frame-par-frame via `view_scan_frames.py` + `view_annotations.json`.
+Masque unique couvrant l'intégralité de la zone haute. Décision prise après comparaison visuelle PLY (meilleur résultat vs double masque `50 128` + `0 15`).
 
-- **Temps réel (MAGICIAN) : corrigé dans `process_real_frame()` (2026-05-21)** — `mask[:, 62:128, :, :] = False` avant resize. **À mettre à jour → `mask[:, 50:128]` + `mask[:, 0:15]`** pour aligner sur le nouveau standard.
+- **Temps réel (MAGICIAN) :** `mask[:, 0:128, :, :] = False` avant resize dans `process_real_frame()`. ✅
 
 **Profondeur max MAGICIAN — alignée sur qualité Astra S (2026-05-21) :**
 `sensor_range` (default=70 u.=7m) **surchargé à 30 u.=3m** dans `test_tiago_room_config.json`.
@@ -533,6 +532,8 @@ Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 **Objectif :** corriger le drift AMCL résiduel (~3–7 cm/navigation) en remplaçant les poses RTAB-Map par des poses MASt3R alignées sur la frame `map`. Testé sur run 20/05_18h33 (86 frames).
 
 **Contexte :** R01 confirmé — RTAB-Map publie `map→odom` avec loop closure. P01 est lancé quand même pour tester si MASt3R améliore la cohérence locale résiduelle.
+
+**Choix MASt3R vs MapAnything (2026-05-27, conversation retrouvée) :** MapAnything (Meta + CMU, arXiv sept. 2025) est un transformer universel qui unifie DUSt3R, MASt3R, VGGT, etc. Il a été évalué pour le projet. Conclusion : MASt3R est le moteur SfM sous-jacent à MapAnything, plus simple et direct pour notre besoin (poses caméra depuis RGB). MapAnything aurait en plus du depth refinement, mais le TSDF 1cm + double masque est déjà propre → gain marginal non justifié. MapAnything est à reconsidérer seulement si R01 avait été négatif (drift RTAB-Map non corrigé).
 
 ### Scripts créés (tous dans `tools/`)
 
@@ -575,7 +576,7 @@ python tools/p01_align_poses.py Results_frames_magician/20/05_18h33/mast3r_frame
 python3 tools/refusion_hires.py \
   Results_frames_magician/20/05_18h33/scan_log.json \
   --override-poses Results_frames_magician/20/05_18h33/mast3r_frames/override_poses.json \
-  --voxel 0.01 --depth-max 3.0 --mask-rows 50 128 --mask-rows-2 0 15 --no-mesh --no-view
+  --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view
 # → scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_p01.ply
 ```
 

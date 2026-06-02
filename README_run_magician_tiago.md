@@ -187,46 +187,31 @@ python3 tools/make_mesh_from_scan.py \
 
 **Options `make_mesh_from_scan.py` :** `--depth` (7–11) · `--density-quantile` (0.15–0.40 anti-bulles) · `--std-ratio` (défaut 2.0, réduire à 1.5) · `--output` (chemin explicite, évite l'écrasement)
 
-### Best practices validées (2026-05-21, double masque)
+### Best practices validées (révisé 2026-06-02)
 
 Paramètres optimaux identifiés sur scan réel TIAGo (pièce ~8×6m, Orbbec Astra S) :
 
 ```bash
 # Nuage optimal
 python3 tools/refusion_hires.py output_dir/scan_log.json \
-    --voxel 0.01 --depth-max 3.0 --mask-rows 50 128 --mask-rows-2 0 15 --no-mesh --no-view
+    --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view
 
 # Mesh optimal
 python3 tools/make_mesh_from_scan.py \
-    output_dir/scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15.ply \
+    output_dir/scan_final_hires_v01cm_dmax30dm_norows0-128.ply \
     --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view \
-    --output output_dir/scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply
+    --output output_dir/scan_final_hires_v01cm_dmax30dm_norows0-128_q035_mesh.ply
 ```
 
 | Choix | Valeur | Raison |
 |---|---|---|
 | voxel | 1 cm | Nettement meilleur que 2 cm |
 | depth-max | 3 m | Astra S trop bruité au-delà |
-| mask-rows | 50 128 | Barre IR principale — démarre dès y=52 sur frames tiltées (ex. fr62 / 192206) |
-| mask-rows-2 | 0 15 | Bande top — artefact secondaire pleine largeur, présent ~7% frames |
+| mask-rows | **0 128** | Barre IR — couvre toute la zone haute y=0–127 |
 | frames tilt | garder | Même qualité qu'sans tilt, plus complet |
 | bilateral | non | Aucun gain visuel mesuré |
 
-> **Artefact barre IR Orbbec Astra S — deux zones distinctes :**
->
-> **Zone 1 — Barre principale (y ≈ 50–128)** : ~65–80 lignes horizontales pleine largeur, profondeur faussement plate (1–3 m). Présente dans ~90% des frames. Position variable selon XY robot et tilt.
-> - Tilt=0° : barre y ≈ 65–126
-> - Tilt=−30° : barre y ≈ 52–121 (débute plus haut — cas le plus sévère, frame 192206)
->
-> **Zone 2 — Bande top (y = 0–15)** : fine bande pleine largeur en haut de l'image. Présente ~7% des frames (tilt=+30° systématiquement, certains tilt=0°). Détectée par annotation manuelle via `view_scan_frames.py`.
->
-> **Masque précédent `62 128`** insuffisant : laissait passer y=50–61 (artefact visible sur frames tiltées) et ignorait la bande top.
->
-> **Snapshots de référence** (diags dans `Results_frames_magician/20/05_18h33/diag_depth/`) :
-> - `snapshot_20260520_185427` → barre y=64–122, depth=2.78 m, robot=[0.535, -0.861]
-> - `snapshot_20260520_191240` → barre y=67–124, depth=2.43 m
-> - `snapshot_20260520_192206` → barre y=58–118, tilt=−30° — **cas le plus sévère**
-> - `snapshot_20260520_193347` → barre y=97–127, depth=1.07 m, robot=[-2.111, 1.263]
+> **Artefact barre IR Orbbec Astra S :** bande horizontale pleine largeur avec profondeur faussement plate (1–3 m), position variable selon XY robot. Masque `0 128` retenu après comparaison visuelle PLY — meilleur résultat vs double masque.
 >
 > **Annotations complètes** : `Results_frames_magician/20/05_18h33/view_annotations.json` (23 frames annotées manuellement).
 >
