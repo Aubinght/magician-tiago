@@ -989,40 +989,71 @@ Pour chaque frame :
 **Script :** `tools/p03_mapanything_scene.py`
 
 ```bash
-# Env mapanything (Python 3.11)
+# Run complet 86 frames avec cache (une seule fois ~40 min)
 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
 /home/tiago/miniforge/envs/mapanything/bin/python tools/p03_mapanything_scene.py \
     Results_frames_magician/20/05_18h33/scan_log.json \
-    --stride 9 --depth-max 6.0 \
-    --out /tmp/p03_10frames.ply
-# Options : --stride N | --max-frames N | --depth-max M | --voxel M | --conf-percentile N
+    --scale-mode per-frame --depth-max 6.0 \
+    --save-cache Results_frames_magician/20/05_18h33/p03_cache/ \
+    --export-depths Results_frames_magician/20/05_18h33/p03_depths/ \
+    --out Results_frames_magician/20/05_18h33/p03_perframe_dmax6.ply
 
-# Visualiser :
-conda activate cloudspace && python /tmp/show_ply.py /tmp/p03_10frames.ply
+# Re-exporter depths / re-générer PLY depuis le cache (~secondes, sans GPU)
+/home/tiago/miniforge/envs/mapanything/bin/python tools/p03_mapanything_scene.py \
+    Results_frames_magician/20/05_18h33/scan_log.json \
+    --load-cache Results_frames_magician/20/05_18h33/p03_cache/ \
+    --export-depths Results_frames_magician/20/05_18h33/p03_depths/ \
+    --out Results_frames_magician/20/05_18h33/p03_perframe_dmax6.ply
+
+# TSDF depuis les depth maps exportées
+conda activate cloudspace && \
+python tools/refusion_hires.py \
+    Results_frames_magician/20/05_18h33/scan_log.json \
+    --mast3r-depth-dir Results_frames_magician/20/05_18h33/p03_depths/ \
+    --voxel 0.01 --depth-max 6.0 --no-mesh --no-view && \
+mv Results_frames_magician/20/05_18h33/scan_final_hires_v01cm_dmax60dm_mast3rdepth.ply \
+   Results_frames_magician/20/05_18h33/p03_86frames_tsdf_dmax6.ply
+
+# Options : --stride N | --max-frames N | --depth-max M | --conf-percentile N
+#           --scale-mode per-frame|global|both
+#           --save-cache <dir> | --load-cache <dir>
+#           --export-depths <dir>
 ```
 
 ### Observations (2026-06-03)
 
-**Test 5 frames (stride=10, depth-max=3m) :**
-- 92k points, beaucoup de détails, mais décalage visible entre frames
-- Scale instable : 0.68–1.03 m/unit sur 5 frames (35% de variation)
-- Cause : estimation médiane sur pixels Astra valides → sensible au nombre d'ancres (frame 0 : 922 pixels seulement)
-- Fusion = concaténation brute, pas de TSDF → overlaps non gérés
+**86 frames stride=1, depth-max=6m, scale per-frame :**
+- PLY brut : 14.7M points, beaucoup de détails, peu bruité ✅
+- TSDF v1 (scale global + pas de masque conf) : 333 MB, **plus bruité que le brut** ❌
+  - Cause 1 : scale global "fait bouger le sol" sur certaines frames
+  - Cause 2 : depth maps exportées sans masque confiance → zones peu fiables intégrées dans TSDF
+- Fix appliqué : export depth maps utilise maintenant scale per-frame + masque conf (pixels conf < p10 → depth=0)
+- **TSDF v2 à générer depuis le cache** pour valider le fix
 
-**Test 5 frames distribuées (stride=10, depth-max=6m) :**
-- 910k points (~182k/frame) — beaucoup plus dense grâce au depth-max élargi
-- Décalage toujours visible (scale instable + drift RTAB-Map)
+### Leçons apprises
 
-**⏳ Test 10 frames distribuées (stride=9, depth-max=6m) — EN COURS**
+| Leçon | Detail |
+|---|---|
+| Scale per-frame > scale global | Le scale varie réellement entre frames (pas que du bruit) |
+| TSDF nécessite masque confiance | Sans filtre conf, le TSDF intègre les zones bruitées map-anything |
+| Cache essentiel | ~40 min d'inférence → sauvegarder pts3d_cam+conf+scale par frame en .npz |
+| brut > TSDF si depth maps bruitées | TSDF amplifie le bruit si les depths d'entrée ne sont pas filtrées |
 
-### Limites identifiées
+### PLY générés dans Results_frames_magician/20/05_18h33/ — état 2026-06-03
 
-| Limite | Cause | Piste fix |
-|---|---|---|
-| Scale instable par frame | Estimation médiane sur pixels Astra (peu nombreux pour certaines frames) | Utiliser régression pondérée, ou mean shift, ou confiance Astra |
-| Décalage entre frames | Scale instable + drift RTAB-Map ~3-7cm | TSDF pour lisser les overlaps |
-| Fusion = concaténation brute | Pas de TSDF dans l'env mapanything | Exporter pts + poses, fuser en cloudspace |
-| Conf p10 trop bas sur certaines frames | Conf concentrée à 1.0 (plafond RGB-only) | Garder conf_thr ≥ 1.0 minimum |
+| Fichier | Taille | Source depth | Fusion | Frames | Portée | À garder ? |
+|---|---|---|---|---|---|---|
+| **`p03_perframe_dmax6_perframe.ply`** | 212 MB | map-anything RGB-only (pts3d_cam) | Concaténation brute | 86 | 6m | ✅ Référence P03 brut |
+| **`p03_86frames_tsdf_dmax6.ply`** | 333 MB | map-anything RGB-only (depth maps exportées) | TSDF voxel 1cm | 86 | 6m | ✅ Référence P03 TSDF |
+| `scan_final_hires_v01cm_dmax60dm_mapanythingdepth.ply` | 333 MB | map-anything `depth_z` (P02, mauvais scale) | TSDF voxel 1cm | 86 | 6m | ❓ Origine inconnue (autre session ?) |
+| `scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply` | 103 MB | MASt3R depth maps (scale incohérent) | TSDF voxel 1cm | 86 | 3m | ❌ Résultat mauvais (P01 étape 4b) |
+| `scan_final_hires_v01cm_dmax30dm_mast3rdepth_OLD_mast3r.ply` | 100 MB | MASt3R depth maps (ancienne version) | TSDF voxel 1cm | 86 | 3m | ❌ À ignorer |
+| `scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply` | 1.4 MB | **Astra + double masque IR** | TSDF + mesh Poisson | 86 | 3m | ✅ **Référence Astra (meilleur connu)** — sur Mac |
+| `scan_final_hires_v02cm_dmax30dm.ply` | 20 MB | Astra (sans masque raffiné) | TSDF voxel 2cm | 86 | 3m | ❌ Ancien, remplacé |
+
+**Comparaisons prioritaires :**
+1. `p03_86frames_tsdf_dmax6.ply` vs `p03_perframe_dmax6_perframe.ply` → TSDF réduit-il le flou ?
+2. `p03_86frames_tsdf_dmax6.ply` vs `scan_final_hires_..._norows..._mesh.ply` (sur Mac) → P03 dépasse-t-il l'Astra ?
 
 ---
 

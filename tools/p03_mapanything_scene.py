@@ -125,7 +125,7 @@ def resolve_paths(scan_log_path, entry):
 
 
 def run(scan_log_path, out_base, max_frames, conf_percentile, depth_max, scale_mode, stride,
-        export_depths_dir=None):
+        export_depths_dir=None, save_cache_dir=None, load_cache_dir=None):
     import os
     os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
     import torch
@@ -146,61 +146,95 @@ def run(scan_log_path, out_base, max_frames, conf_percentile, depth_max, scale_m
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Device : {device}  |  {len(log)} frames  |  scale-mode : {scale_mode}\n")
 
-    print("Chargement map-anything…")
-    model = MapAnything.from_pretrained("facebook/map-anything").to(device)
-    model.eval()
-    torch.cuda.empty_cache()
-
-    # ── Passe 1 : inférence + collecte scales ────────────────────────────────
-    cache = []   # liste de dicts par frame
+    # ── Passe 1 : inférence ou chargement cache ───────────────────────────────
+    cache = []
     scales = []
 
-    for i, entry in enumerate(log):
-        print(f"[{i+1}/{len(log)}] inférence…", end=" ", flush=True)
-
-        rgb_path, depth_path = resolve_paths(scan_log_path, entry)
-        bgr = cv2.imread(str(rgb_path))
-        depth_u16 = cv2.imread(str(depth_path), cv2.IMREAD_UNCHANGED)
-        if bgr is None or depth_u16 is None:
-            print("skip (image manquante)")
-            cache.append(None)
-            continue
-
-        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-        T_cam2world = build_cam2world(entry["translation"], entry["quaternion"])
-
-        with torch.no_grad():
-            preds = model.infer(
-                preprocess_inputs([{"img": torch.from_numpy(rgb).float(),
-                                    "intrinsics": torch.from_numpy(K_ASTRA)}]),
-                memory_efficient_inference=True,
-                use_amp=(device == "cuda"), amp_dtype="bf16",
-                apply_mask=True, mask_edges=True, ignore_depth_inputs=True,
-            )
-
-        pts3d_cam = preds[0]["pts3d_cam"].squeeze(0).detach().cpu().float().numpy()
-        conf      = preds[0]["conf"].squeeze(0).detach().cpu().float().numpy()
+    if load_cache_dir is not None:
+        load_cache_dir = Path(load_cache_dir)
+        print(f"Chargement cache depuis {load_cache_dir}…")
+        for i, entry in enumerate(log):
+            f = load_cache_dir / f"frame_{i:04d}.npz"
+            if not f.exists():
+                print(f"  [!] Cache manquant : {f.name}, skip")
+                cache.append(None)
+                continue
+            d = np.load(f, allow_pickle=True)
+            scale = float(d["scale"]) if d["scale"].ndim == 0 and not np.isnan(d["scale"]) else None
+            conf_thr = float(d["conf_thr"])
+            print(f"[{i+1}/{len(log)}] cache  scale={scale:.4f}  conf_p{conf_percentile}={conf_thr:.3f}")
+            cache.append({"pts3d_cam": d["pts3d_cam"], "conf": d["conf"],
+                          "rgb": d["rgb"], "T": d["T_cam2world"],
+                          "conf_thr": conf_thr, "scale": scale,
+                          "depth_path": str(d["depth_path"])})
+            if scale is not None and scale > 0:
+                scales.append(scale)
+    else:
+        print("Chargement map-anything…")
+        model = MapAnything.from_pretrained("facebook/map-anything").to(device)
+        model.eval()
         torch.cuda.empty_cache()
 
-        mask, depth_m = astra_mask_for_scale(depth_u16)
-        scale, n_anchor = estimate_scale(pts3d_cam, depth_m, mask)
+        if save_cache_dir is not None:
+            save_cache_dir = Path(save_cache_dir)
+            save_cache_dir.mkdir(parents=True, exist_ok=True)
+            print(f"Cache sera sauvegardé dans {save_cache_dir}")
 
-        conf_thr = float(np.percentile(conf, conf_percentile))
+        for i, entry in enumerate(log):
+            print(f"[{i+1}/{len(log)}] inférence…", end=" ", flush=True)
 
-        # Fallback sur le scale de la frame précédente si trop peu d'ancres
-        if scale is None and scales:
-            scale = scales[-1]
-            print(f"scale={scale:.4f}  ancres={n_anchor:,} (fallback frame préc.)  conf_p{conf_percentile}={conf_thr:.3f}")
-        elif scale is not None:
-            print(f"scale={scale:.4f}  ancres={n_anchor:,}  conf_p{conf_percentile}={conf_thr:.3f}")
-        else:
-            print(f"scale=None  ancres={n_anchor:,}  skip")
+            rgb_path, depth_path = resolve_paths(scan_log_path, entry)
+            bgr = cv2.imread(str(rgb_path))
+            depth_u16 = cv2.imread(str(depth_path), cv2.IMREAD_UNCHANGED)
+            if bgr is None or depth_u16 is None:
+                print("skip (image manquante)")
+                cache.append(None)
+                continue
 
-        cache.append({"pts3d_cam": pts3d_cam, "conf": conf, "rgb": rgb,
-                      "T": T_cam2world, "conf_thr": conf_thr, "scale": scale,
-                      "depth_path": entry["depth_path"]})
-        if scale is not None and scale > 0:
-            scales.append(scale)
+            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+            T_cam2world = build_cam2world(entry["translation"], entry["quaternion"])
+
+            with torch.no_grad():
+                preds = model.infer(
+                    preprocess_inputs([{"img": torch.from_numpy(rgb).float(),
+                                        "intrinsics": torch.from_numpy(K_ASTRA)}]),
+                    memory_efficient_inference=True,
+                    use_amp=(device == "cuda"), amp_dtype="bf16",
+                    apply_mask=True, mask_edges=True, ignore_depth_inputs=True,
+                )
+
+            pts3d_cam = preds[0]["pts3d_cam"].squeeze(0).detach().cpu().float().numpy()
+            conf      = preds[0]["conf"].squeeze(0).detach().cpu().float().numpy()
+            torch.cuda.empty_cache()
+
+            mask, depth_m = astra_mask_for_scale(depth_u16)
+            scale, n_anchor = estimate_scale(pts3d_cam, depth_m, mask)
+            conf_thr = float(np.percentile(conf, conf_percentile))
+
+            if scale is None and scales:
+                scale = scales[-1]
+                print(f"scale={scale:.4f}  ancres={n_anchor:,} (fallback)  conf_p{conf_percentile}={conf_thr:.3f}")
+            elif scale is not None:
+                print(f"scale={scale:.4f}  ancres={n_anchor:,}  conf_p{conf_percentile}={conf_thr:.3f}")
+            else:
+                print(f"scale=None  ancres={n_anchor:,}  skip")
+
+            item = {"pts3d_cam": pts3d_cam, "conf": conf, "rgb": rgb,
+                    "T": T_cam2world, "conf_thr": conf_thr, "scale": scale,
+                    "depth_path": entry["depth_path"]}
+            cache.append(item)
+            if scale is not None and scale > 0:
+                scales.append(scale)
+
+            if save_cache_dir is not None:
+                np.savez_compressed(
+                    save_cache_dir / f"frame_{i:04d}.npz",
+                    pts3d_cam=pts3d_cam, conf=conf, rgb=rgb,
+                    T_cam2world=T_cam2world,
+                    scale=np.float32(scale) if scale is not None else np.float32(np.nan),
+                    conf_thr=np.float32(conf_thr),
+                    depth_path=np.array(entry["depth_path"])
+                )
 
     # ── Statistiques scales ───────────────────────────────────────────────────
     scales_arr = np.array(scales)
@@ -216,15 +250,18 @@ def run(scan_log_path, out_base, max_frames, conf_percentile, depth_max, scale_m
     if export_depths_dir is not None:
         export_depths_dir = Path(export_depths_dir)
         export_depths_dir.mkdir(parents=True, exist_ok=True)
-        print(f"\n── Export depth maps TSDF → {export_depths_dir} (scale global={global_scale:.4f}) ──")
+        print(f"\n── Export depth maps TSDF → {export_depths_dir} (scale per-frame + masque confiance) ──")
         n_exported = 0
         for item in cache:
             if item is None:
                 continue
-            # Utilise le global scale pour la cohérence TSDF
-            scale = global_scale
+            # Scale per-frame (cohérent avec le PLY brut)
+            scale = item["scale"] if item["scale"] is not None else global_scale
             pts_m = item["pts3d_cam"] * scale          # (H_out, W_out, 3) métriques
             z_m = pts_m[:, :, 2].astype(np.float32)    # depth en mètres
+            # Masque confiance : pixels sous le seuil → depth=0 (invalide pour TSDF)
+            conf_mask = item["conf"] < item["conf_thr"]
+            z_m[conf_mask] = 0.0
             # Resize vers résolution Astra
             z_astra = cv2.resize(z_m, (W_ASTRA, H_ASTRA), interpolation=cv2.INTER_LINEAR)
             # Clip valeurs négatives ou invalides
@@ -287,7 +324,11 @@ def main():
     parser.add_argument("--conf-percentile", type=int, default=10)
     parser.add_argument("--scale-mode", choices=["per-frame", "global", "both"], default="both")
     parser.add_argument("--export-depths", default=None,
-                        help="Exporter les depth maps P03 (scale global) pour TSDF via refusion_hires.py")
+                        help="Exporter les depth maps P03 (scale per-frame + masque conf) pour TSDF")
+    parser.add_argument("--save-cache", default=None,
+                        help="Sauvegarder pts3d_cam/conf/scale par frame (évite de relancer l'inférence)")
+    parser.add_argument("--load-cache", default=None,
+                        help="Charger le cache sauvegardé (skip inférence GPU)")
     args = parser.parse_args()
 
     path = Path(args.scan_log).resolve()
@@ -299,7 +340,8 @@ def main():
           f"  depth_max={args.depth_max}m  scale_mode={args.scale_mode}")
 
     run(path, args.out, args.max_frames, args.conf_percentile,
-        args.depth_max, args.scale_mode, args.stride, args.export_depths)
+        args.depth_max, args.scale_mode, args.stride, args.export_depths,
+        args.save_cache, args.load_cache)
 
     print(f"\nPour visualiser :")
     stem = Path(args.out).stem
