@@ -1032,12 +1032,16 @@ mv Results_frames_magician/20/05_18h33/scan_final_hires_v01cm_dmax60dm_mast3rdep
 
 ### Leçons apprises
 
-| Leçon | Detail |
+| Leçon | Détail |
 |---|---|
 | Scale per-frame > scale global | Le scale varie réellement entre frames (pas que du bruit) |
-| TSDF nécessite masque confiance | Sans filtre conf, le TSDF intègre les zones bruitées map-anything |
+| **TSDF inutile pour map-anything** | TSDF v1 (scale global, pas de masque conf) et TSDF v2 (scale per-frame + masque conf) sont tous les deux **plus bruités que le brut** — conclusion définitive |
+| Pourquoi TSDF échoue ici | TSDF conçu pour des mesures calibrées et cohérentes. map-anything produit des biais systématiques → TSDF les moyenne et floute les surfaces au lieu de les nettoyer |
+| Pourquoi brut fonctionne mieux | Zones haute-confiance = beaucoup de points convergents (nets visuellement). Zones floues = naturellement peu de points. Pas de moyennage destructeur |
 | Cache essentiel | ~40 min d'inférence → sauvegarder pts3d_cam+conf+scale par frame en .npz |
-| brut > TSDF si depth maps bruitées | TSDF amplifie le bruit si les depths d'entrée ne sont pas filtrées |
+
+**→ Meilleur résultat P03 : concaténation brute per-frame, 86 frames, depth-max=6m**
+Fichier : `p03_perframe_dmax6_perframe.ply` (212 MB, 14.7M pts)
 
 ### PLY générés dans Results_frames_magician/20/05_18h33/ — état 2026-06-03
 
