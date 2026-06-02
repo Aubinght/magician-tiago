@@ -324,6 +324,15 @@ def main():
             "Force la caméra à suivre la séquence enregistrée au lieu du beam search."
         ),
     )
+    parser.add_argument(
+        "--depth_override_dir",
+        default=None,
+        help=(
+            "Si fourni, remplace depth_path de chaque frame par le fichier correspondant "
+            "dans ce répertoire.  Convention de nommage : {stem_original_depth}_depth.png "
+            "(compatible avec p03_mapanything_scene.py --export-depths)."
+        ),
+    )
     args = parser.parse_args()
 
     # ── Paramètres ────────────────────────────────────────────────────────────
@@ -436,10 +445,42 @@ def main():
     )
 
     bridge     = FakeNavigationBridge()
-    capture_fn = ScanLogCaptureProvider(scan_log_path, loop=True)
+    _base_provider = ScanLogCaptureProvider(scan_log_path, loop=True)
+
+    if args.depth_override_dir is not None:
+        _override_dir = (
+            args.depth_override_dir
+            if os.path.isabs(args.depth_override_dir)
+            else os.path.join(_ROOT, args.depth_override_dir)
+        )
+        if not os.path.isdir(_override_dir):
+            raise FileNotFoundError(f"--depth_override_dir introuvable : {_override_dir}")
+
+        def _make_override_provider(base, override_dir):
+            def _capture(head_tilt_rad=None):
+                result = base(head_tilt_rad)
+                if result is None:
+                    return None
+                stem = os.path.splitext(os.path.basename(result['depth_path']))[0]
+                override_path = os.path.join(override_dir, stem + "_depth.png")
+                if not os.path.exists(override_path):
+                    raise FileNotFoundError(
+                        f"[depth_override] Fichier manquant : {override_path}\n"
+                        f"  (depth_path original : {result['depth_path']})"
+                    )
+                result = dict(result)
+                result['depth_path'] = override_path
+                return result
+            return _capture
+
+        capture_fn = _make_override_provider(_base_provider, _override_dir)
+        print(f"[depth_override] Remplacement depth_path activé → {_override_dir}")
+    else:
+        capture_fn = _base_provider
+
     intrinsics = CameraIntrinsics()
 
-    print(f"\nScan log : {scan_log_path} ({len(capture_fn)} frames, loop=True)")
+    print(f"\nScan log : {scan_log_path} ({len(_base_provider)} frames, loop=True)")
     print(f"Output dir : {os.path.abspath(args.output_dir)}")
     print(f"n_poses : {params.n_poses_in_trajectory}")
 

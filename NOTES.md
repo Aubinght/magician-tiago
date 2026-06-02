@@ -1023,19 +1023,17 @@ mv Results_frames_magician/20/05_18h33/scan_final_hires_v01cm_dmax60dm_mast3rdep
 ### Observations (2026-06-03)
 
 **86 frames stride=1, depth-max=6m, scale per-frame :**
-- PLY brut : 14.7M points, beaucoup de détails, peu bruité ✅
+- PLY brut : 14.7M points, beaucoup de détails, peu bruité ✅ **Scène entière visible** (toute la salle, portée 6m vs seulement côté gauche avec Astra 3m)
+- Quelques décalages inter-frames (~cm) dus au drift RTAB-Map — géométrie par frame propre
 - TSDF v1 (scale global + pas de masque conf) : 333 MB, **plus bruité que le brut** ❌
-  - Cause 1 : scale global "fait bouger le sol" sur certaines frames
-  - Cause 2 : depth maps exportées sans masque confiance → zones peu fiables intégrées dans TSDF
-- Fix appliqué : export depth maps utilise maintenant scale per-frame + masque conf (pixels conf < p10 → depth=0)
-- **TSDF v2 à générer depuis le cache** pour valider le fix
+- TSDF v2 (scale per-frame + masque conf, fix appliqué) : **toujours plus bruité que le brut** ❌ — **conclusion définitive : TSDF inutile pour map-anything**
 
 ### Leçons apprises
 
 | Leçon | Détail |
 |---|---|
 | Scale per-frame > scale global | Le scale varie réellement entre frames (pas que du bruit) |
-| **TSDF inutile pour map-anything** | TSDF v1 (scale global, pas de masque conf) et TSDF v2 (scale per-frame + masque conf) sont tous les deux **plus bruités que le brut** — conclusion définitive |
+| **TSDF inutile pour map-anything** | TSDF v1 et v2 sont tous les deux plus bruités que le brut — conclusion définitive |
 | Pourquoi TSDF échoue ici | TSDF conçu pour des mesures calibrées et cohérentes. map-anything produit des biais systématiques → TSDF les moyenne et floute les surfaces au lieu de les nettoyer |
 | Pourquoi brut fonctionne mieux | Zones haute-confiance = beaucoup de points convergents (nets visuellement). Zones floues = naturellement peu de points. Pas de moyennage destructeur |
 | Cache essentiel | ~40 min d'inférence → sauvegarder pts3d_cam+conf+scale par frame en .npz |
@@ -1048,16 +1046,63 @@ Fichier : `p03_perframe_dmax6_perframe.ply` (212 MB, 14.7M pts)
 | Fichier | Taille | Source depth | Fusion | Frames | Portée | À garder ? |
 |---|---|---|---|---|---|---|
 | **`p03_perframe_dmax6_perframe.ply`** | 212 MB | map-anything RGB-only (pts3d_cam) | Concaténation brute | 86 | 6m | ✅ Référence P03 brut |
-| **`p03_86frames_tsdf_dmax6.ply`** | 333 MB | map-anything RGB-only (depth maps exportées) | TSDF voxel 1cm | 86 | 6m | ✅ Référence P03 TSDF |
+| **`p03_86frames_tsdf_dmax6.ply`** | 333 MB | map-anything RGB-only (depth maps exportées) | TSDF voxel 1cm | 86 | 6m | ❌ Plus bruité que le brut |
 | `scan_final_hires_v01cm_dmax60dm_mapanythingdepth.ply` | 333 MB | map-anything `depth_z` (P02, mauvais scale) | TSDF voxel 1cm | 86 | 6m | ❓ Origine inconnue (autre session ?) |
 | `scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply` | 103 MB | MASt3R depth maps (scale incohérent) | TSDF voxel 1cm | 86 | 3m | ❌ Résultat mauvais (P01 étape 4b) |
 | `scan_final_hires_v01cm_dmax30dm_mast3rdepth_OLD_mast3r.ply` | 100 MB | MASt3R depth maps (ancienne version) | TSDF voxel 1cm | 86 | 3m | ❌ À ignorer |
 | `scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply` | 1.4 MB | **Astra + double masque IR** | TSDF + mesh Poisson | 86 | 3m | ✅ **Référence Astra (meilleur connu)** — sur Mac |
 | `scan_final_hires_v02cm_dmax30dm.ply` | 20 MB | Astra (sans masque raffiné) | TSDF voxel 2cm | 86 | 3m | ❌ Ancien, remplacé |
 
-**Comparaisons prioritaires :**
-1. `p03_86frames_tsdf_dmax6.ply` vs `p03_perframe_dmax6_perframe.ply` → TSDF réduit-il le flou ?
-2. `p03_86frames_tsdf_dmax6.ply` vs `scan_final_hires_..._norows..._mesh.ply` (sur Mac) → P03 dépasse-t-il l'Astra ?
+### P04 — Dry run MAGICIAN avec depths P03 (⏳ À lancer sur Linux)
+
+**Objectif :** vérifier si MAGICIAN planifie mieux avec les depth maps P03 (map-anything, 6m) vs Astra (3m).
+
+**Ce que le dry run mesure :**
+- `coverage_evolution` — est-ce que la couverture monte plus vite avec P03 ?
+- `imagined_gaussians/` — les proxy points sont-ils plus denses / étendus ?
+- Validation pipeline : le format P03 est-il compatible sans crash ?
+
+**Ce qu'il ne mesure pas :** la trajectoire réelle (les frames sont rejouées dans l'ordre fixe du scan, le beam search ne détermine pas quelle frame est capturée).
+
+**Prérequis :** lancer sur Linux (tiago-Alienware-m15). `setup_test` charge les scènes d'entraînement MAGICIAN (`data/bridge`, etc.) qui n'existent pas sur Mac.
+
+**Modification apportée à `run_dry_run.py` :** flag `--depth_override_dir` ajouté. Remplace `depth_path` de chaque frame par `{stem_original_depth}_depth.png` dans le répertoire fourni (convention compatible avec `p03_mapanything_scene.py --export-depths`).
+
+```bash
+# Sur tiago-Alienware-m15
+cd ~/MAGICIAN_last && conda activate cloudspace
+
+# Test rapide 10 poses
+python tiago_integration/run_dry_run.py \
+  -c configs/test/test_tiago_room_config.json \
+  --scan_log Results_frames_magician/20/05_18h33/scan_log.json \
+  --depth_override_dir Results_frames_magician/20/05_18h33/mapanything_depths/ \
+  --output_dir output_dry_run_p03/ \
+  --sensor_range 60 \
+  --no_tsdf \
+  --n_poses 10
+
+# Run complet (sans --n_poses) si le test rapide passe
+python tiago_integration/run_dry_run.py \
+  -c configs/test/test_tiago_room_config.json \
+  --scan_log Results_frames_magician/20/05_18h33/scan_log.json \
+  --depth_override_dir Results_frames_magician/20/05_18h33/mapanything_depths/ \
+  --output_dir output_dry_run_p03_full/ \
+  --sensor_range 60 \
+  --no_tsdf \
+  --imagined_gaussians_dir output_dry_run_p03_full/imagined_gaussians/
+
+# Baseline Astra pour comparer (même scan, sans override)
+python tiago_integration/run_dry_run.py \
+  -c configs/test/test_tiago_room_config.json \
+  --scan_log Results_frames_magician/20/05_18h33/scan_log.json \
+  --output_dir output_dry_run_astra/ \
+  --no_tsdf
+
+# Comparer : coverage_evolution dans les deux dry_run_summary.json
+```
+
+**Vérifier que `mapanything_depths/` est bien présent sur Linux avant de lancer** (86 fichiers `snapshot_*_depth_depth.png`).
 
 ---
 
