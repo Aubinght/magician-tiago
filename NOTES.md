@@ -25,7 +25,8 @@
 | **10** | [Services autonomes TIAGo](#10-services-autonomes-tiago--état-2026-05-19) | Référence |
 | **11** | [Scripts post-traitement 3D](#11-scripts-post-traitement-3d-tools) | Référence |
 | **11b** | [Qualité reconstruction](#11b-qualité-reconstruction--résumé) | Résumé → `docs/` |
-| **11d** | [Pipeline P01 — MASt3R pose refinement](#11d-pipeline-p01--raffinement-de-pose-via-mast3r-2026-05-29) | ⏳ En cours (GPU pending) |
+| **11d** | [Pipeline P01 — MASt3R pose refinement](#11d-pipeline-p01--raffinement-de-pose-via-mast3r-2026-05-29) | ❌ Archivé (voir résultats) |
+| **11e** | [Pistes RGB-only point cloud](#11e-pistes-rgb-only-point-cloud--post-p01) | ⏳ À explorer |
 | **12** | [Modules non exploités](#12-modules-tiago-disponibles-non-exploités-pistes-futures) | Pistes futures |
 | **13** | [Config scène réelle](#13-configuration-scène-réelle) | Référence |
 | **14** | [Commandes REPL](#14-commandes-repl-mainpy) | Référence |
@@ -43,7 +44,6 @@
 |---|---|---|---|
 | **R01** | Identifier qui publie `map → odom` : AMCL ou RTAB-Map | Savoir si les poses TSDF incluent déjà le loop closure RTAB-Map (auquel cas `RtabmapPoseWrapper` est correct tel quel) ou si on perd la correction de drift | `rosrun tf tf_echo map odom` (regarder le champ `broadcaster`) **OU** `rosnode info /rtabmap \| grep publish` |
 | **R01 — RÉPONSE PARTIELLE (2026-05-29)** | map→odom publiée par RTAB-Map avec loop closure ✓ | Les poses FK incluent donc le loop closure. P01 est quand même lancé pour tester si MASt3R améliore la cohérence locale résiduelle. | — |
-| **P01-GPU** | **Lancer `p01_run_mast3r.py` sur Linux GPU** | Étape 2 du pipeline P01 — nécessite GPU. Scripts prêts, frames extraites. | Voir section 11d ci-dessous pour le workflow complet. |
 
 ---
 
@@ -540,15 +540,20 @@ Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 | Script | Étape | GPU requis | Entrée → Sortie |
 |---|---|---|---|
 | `p01_extract_frames.py` | 1 | Non | `scan_log.json` → `mast3r_frames/frame_XXXX.jpg` + `frame_mapping.json` |
-| `p01_run_mast3r.py` | 2 | **Oui** | `mast3r_frames/` → `mast3r_poses.json` |
+| `p01_run_mast3r.py` | 2 | **Oui** | `mast3r_frames/` → `mast3r_poses.json` + `mast3r_depths/frame_XXXX_depth.png` |
 | `p01_align_poses.py` | 3 | Non | `mast3r_poses.json` + `frame_mapping.json` → `override_poses.json` + `alignment_report.json` |
-| `refusion_hires.py --override-poses` | 4 | Non | `scan_log.json` + `override_poses.json` → `scan_final_..._p01.ply` |
+| `refusion_hires.py --override-poses` | 4a | Non | `scan_log.json` + `override_poses.json` → `scan_final_..._p01.ply` |
+| `refusion_hires.py --mast3r-depth-dir` | 4b | Non | `scan_log.json` + `mast3r_depths/` → `scan_final_..._mast3rdepth.ply` (poses RTAB-Map, depth RGB-only) |
 
-### État (2026-05-29)
+### État (2026-05-30)
 
 - ✅ Étape 1 terminée : `Results_frames_magician/20/05_18h33/mast3r_frames/` — 86 frames + `frame_mapping.json`
-- ⏳ Étape 2 : en attente machine Linux GPU
+- ✅ Étape 2 terminée : `mast3r_poses.json` généré — loss finale 0.033, 150 iter, Linux GPU tiago-Alienware-m15
+- ✅ Étape 3 terminée : résidu moyen **45 cm** (médian 40 cm, max 158 cm) — TROP ÉLEVÉ (seuil < 5 cm)
+- ❌ Étape 4 annulée : override poses inutilisables — RTAB-Map reste meilleur
 - ✅ Étapes 3 & 4 : scripts prêts, testés (Umeyama résidu synthétique ~0.14 cm)
+
+**Diagnostic échec P01 (2026-05-30) :** avec `--max_pairs 100` (≈ paires consécutives uniquement), MASt3R n'a pas de loop closure → drift en chaîne ouverte >> drift RTAB-Map corrigé. Pour que P01 soit utile, il faudrait plus de paires long-range (>200) ce qui dépasse la VRAM disponible sur RTX 2070. P01 serait à relancer sur une machine avec ≥ 16 Go VRAM avec `--max_pairs 500+`.
 
 ### Workflow complet
 
@@ -557,16 +562,25 @@ Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 python tools/p01_extract_frames.py Results_frames_magician/20/05_18h33/
 # → Results_frames_magician/20/05_18h33/mast3r_frames/
 
-# ÉTAPE 2 — Linux GPU
+# ÉTAPE 2 — Linux GPU (tiago-Alienware-m15, RTX 2070 8 Go VRAM)
 conda activate cloudspace
-git clone https://github.com/naver/mast3r && pip install -e mast3r/ && pip install -e mast3r/dust3r/
+# Installation MASt3R (pas de setup.py — PYTHONPATH via conda hook) :
+#   git -C mast3r submodule update --init --recursive  (initialise dust3r + croco)
+#   pip install -r mast3r/requirements.txt -r mast3r/dust3r/requirements.txt
+#   pip install einops roma
+#   Hook PYTHONPATH : /home/tiago/miniforge/envs/cloudspace/etc/conda/activate.d/mast3r_path.sh
 mkdir -p checkpoints/
 wget https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
      -O checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
+# Commande validée RTX 2070 (--max_pairs 100 obligatoire, sinon OOM) :
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
 python tools/p01_run_mast3r.py \
   Results_frames_magician/20/05_18h33/mast3r_frames/ \
-  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
-# Si OOM (< 8 Go VRAM) : ajouter --max_pairs 200
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --max_pairs 100 --chunk_size 20
+# Résultat : mast3r_poses.json + mast3r_run.log + mast3r_chunk_cache/
+# IMPORTANT : --max_pairs 100 garantit que toutes les 86 images ont une pose
+#   (paires consécutives i→i+1 en priorité absolue → connectivité assurée)
 
 # ÉTAPE 3 — Mac (après récupération de mast3r_poses.json depuis Linux)
 python tools/p01_align_poses.py Results_frames_magician/20/05_18h33/mast3r_frames/
@@ -586,7 +600,214 @@ python3 tools/refusion_hires.py \
 
 **`--override-poses`** dans `refusion_hires.py` : override keyed by `depth_path`. Si une frame n'a pas de pose override (frame filtrée par tilt, frame absente de MASt3R), fallback automatique sur la pose RTAB-Map originale.
 
-**PLY de sortie** : suffixe `_p01` pour distinguer du PLY RTAB-Map brut. Comparer les deux pour évaluer le gain.
+**`--mast3r-depth-dir`** dans `refusion_hires.py` : remplace les depth maps Astra par les depth maps MASt3R (RGB-only, sans artefact IR barre). Fichiers nommés `frame_XXXX_depth.png`, uint16 mm, 640×480 (resizés depuis 512×384 avec INTER_NEAREST). Échelle ancrée via `alignment_report.json:sim3_scale` (Umeyama), fallback hauteur caméra (1.1929 m). Suffixe PLY : `_mast3rdepth`.
+
+**PLY de sortie** : suffixe `_p01` (poses MASt3R) ou `_mast3rdepth` (depth MASt3R + poses RTAB-Map). Comparer les deux avec le PLY RTAB-Map brut pour évaluer le gain.
+
+**Étape 4b — commande (Linux GPU ou Mac) :**
+```bash
+# Régénérer les depth maps MASt3R 640×480 (chunks en cache → ~35 s) :
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+python tools/p01_run_mast3r.py Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --max_pairs 100 --chunk_size 20
+# → mast3r_frames/mast3r_depths/frame_XXXX_depth.png (86 fichiers, uint16 mm, 640×480)
+
+# Refusion avec depth MASt3R + poses RTAB-Map (pas de --mask-rows, pas d'artefact IR) :
+python tools/refusion_hires.py \
+  Results_frames_magician/20/05_18h33/scan_log.json \
+  --mast3r-depth-dir Results_frames_magician/20/05_18h33/mast3r_frames/mast3r_depths/ \
+  --voxel 0.01 --depth-max 3.0 --no-mesh --no-view
+# → scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply
+```
+
+---
+
+## 11e. Pistes RGB-only point cloud — post-P01
+
+**Contexte (2026-05-30) :** P01 archivé. Deux raisons d'explorer des alternatives RGB-only :
+1. Astra a un artefact barre IR (masqué par `--mask-rows 50 128 --mask-rows-2 0 15`, mais des lignes depth sont perdues)
+2. MASt3R produit des depth maps prédites — testées, résultats mauvais (voir ci-dessous)
+
+### Conclusion générale — 2026-05-30 ✅
+
+**Le bottleneck n'est pas le capteur depth, c'est les poses RTAB-Map.**
+
+| Approche | Depth | Poses | Résultat |
+|---|---|---|---|
+| **Astra + double masque** | 1-2 mm ✓ | RTAB-Map ~3-7 cm drift | **Meilleur disponible** |
+| MASt3R `get_pts3d()` chron | Triangulation ~1-5 cm ✓✓ | MASt3R (pas de loop closure) | Beau mais ghost room |
+| MASt3R `get_pts3d()` reordered | Triangulation ~1-5 cm | MASt3R (loop closure partiel) | Décalé, inutilisable |
+| Hybride MASt3R + RTAB-Map poses | Triangulation ~1-5 cm | RTAB-Map ~3-7 cm drift | ≈ Astra + mask (pas mieux) |
+| map-anything monoculaire | ~5-10 cm (bruyant) | RTAB-Map ~3-7 cm drift | Bruyant, inutilisable |
+
+**Pourquoi MASt3R `get_pts3d()` est si propre :** ce n'est PAS du depth monoculaire. C'est de la triangulation stéréo multi-vues sur 100 paires d'images — comme deux yeux. Chaque pixel est localisé en croisant plusieurs vues → précision ~1-5 cm, murs plats, zéro bruit. Fondamentalement différent de map-anything (un seul œil).
+
+**Pourquoi l'hybride MASt3R + RTAB-Map ne résout pas le problème :** même avec des pts3d MASt3R précis en coords caméra, les reprojeter dans le monde via poses RTAB-Map hérite du drift RTAB-Map (~3-7 cm). Le résultat serait similaire à l'Astra + mask, sans amélioration nette.
+
+**La vraie solution pour dépasser l'Astra + mask :**
+- MASt3R avec loop closure → nécessite ≥ 500 paires → ≥ 16 GB VRAM (RTX 2070 insuffisant)
+- Améliorer les poses RTAB-Map (meilleure calibration, plus d'inliers, FK amélioré)
+
+**→ Meilleur résultat disponible : Astra + double masque** (`scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply` sur Mac)
+
+### Résultats MASt3R depth maps (étape 4b) — ❌ ÉCHEC (2026-05-30)
+
+**Approche :** utiliser `scene.get_depthmaps()` de MASt3R, ancrer l'échelle via hauteur caméra (1.1929 m), refusion TSDF avec `--mast3r-depth-dir`.
+
+**Deux problèmes fondamentaux :**
+
+| Problème | Observation | Impact |
+|---|---|---|
+| **Scale incohérent par frame** | Astra médian vs MASt3R médian : ratio 0.96x (frame 10), 1.5x (frame 78), 1.6x (frame 80) | Un scalaire global ne suffit pas — les frames ont chacune leur scale interne |
+| **0% pixels invalides** | Astra : ~48% pixels à 0 (zones sans retour IR) ; MASt3R : 0% zeros (prédit pour chaque pixel) | TSDF reçoit du bruit sur toutes les zones où l'Astra aurait ignoré les pixels |
+
+**Résultat :** `scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply` (100 MB, 2M points) — qualité similaire à Astra sans masque. À ignorer.
+
+**Référence de qualité actuelle :** Astra + double masque — mesh `scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply`
+
+### Pistes à explorer (priorité décroissante)
+
+| Piste | Idée | Complexité | Requis |
+|---|---|---|---|
+| **MASt3R `get_pts3d()` dense** | **Run 3 loop closure spatial ✅ MEILLEUR RGB-ONLY** — pièce propre, détails, quasi sans décalage. Run 1 chron: beau / ghost room. Run 2: ❌ | Faible | Linux GPU |
+| **map-anything monoculaire** | ❌ TESTÉ (2026-05-30) — bruyant (~5-10 cm/pixel), murs non plats. Monoculaire ≠ triangulation | Moyen | Conda env mapanything |
+| **Hybride MASt3R pts3d + poses RTAB-Map** | ❌ Pas implémenté, mais théoriquement inutile : drift RTAB-Map (~3-7 cm) reste le bottleneck | — | — |
+| **Monocular depth (Marigold/DepthPro)** | ❌ Même problème que map-anything — monoculaire = bruyant | — | — |
+
+### Run 1 — ordre chronologique (2026-05-30) ✅ géométrie / ❌ pièce dupliquée
+
+```bash
+python tools/p01_dense_ply.py Results_frames_magician/20/05_18h33/mast3r_frames/ ...
+# → mast3r_frames/mast3r_dense_v01cm_conf1p5.ply (5.16M points)
+# Bounds Z [-10.14, 6.47] (range 16.6m — pièce dupliquée)
+```
+Géométrie magnifique, zéro artefact IR. Mais pièce fantôme = deux copies superposées.
+Cause : chaîne ouverte sans loop closure (paires consécutives uniquement, frame 0 ≠ frame 85 dans le graphe).
+
+### Run 2 — réordonnement NN + loop pair (0,85) forcé (2026-05-30) ❌ Mauvais
+
+**Méthode :**
+- `tools/p01_reorder_frames.py` → NN TSP start=12, loop spatial 0.91m (vs 2.83m chron)
+- `tools/p01_run_mast3r.py` → paire (0,85) forcée en premier dans les 100 paires
+- Score MASt3R paire (0,85) = **51.62** ✓ (overlap significatif détecté)
+
+```bash
+python tools/p01_dense_ply.py Results_frames_magician/20/05_18h33/mast3r_frames_reordered/ ...
+# → mast3r_frames_reordered/mast3r_dense_v01cm_conf1p5.ply (2.94M points)
+# Bounds Z [-3.46, 3.23] (range 6.7m — vs 16.6m chron → forte réduction)
+# scale_m_per_unit = 1.8562 m/unit, loss finale 0.0223
+```
+**Signaux positifs :** bounds Z 2.5× plus compactes, 2.94M pts vs 5.16M (moins de duplication). À confirmer visuellement.
+
+**Workflow complet pour re-générer :**
+```bash
+# Étape 1 — réordonnement (n'importe quelle machine)
+python tools/p01_reorder_frames.py \
+  Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  Results_frames_magician/20/05_18h33/scan_log.json
+# Étape 2 — inférence Linux GPU (~2 min, chunks déjà en cache)
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+python tools/p01_run_mast3r.py mast3r_frames_reordered/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --max_pairs 100 --chunk_size 20
+# Étape 3 — dense PLY Linux GPU (~1-2 min)
+python tools/p01_dense_ply.py mast3r_frames_reordered/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --conf-thr 1.5 --voxel 0.01
+```
+
+### Run 3 — paires loop closure spatiales (position + angle) — EN COURS 2026-05-30
+
+**Pourquoi c'est mieux que Run 2 :**
+- Run 2 : réordonnement spatial → proximité XY ≠ overlap visuel → paires faibles
+- Run 3 : ordre chronologique conservé (overlap naturel) + 15 paires sélectionnées sur **position ET direction caméra** (dist <0.5m, angle <45°)
+
+**Paires loop closure identifiées (top candidats) :**
+- `(24,59)` : 0.01m, angle 1° → parfait (même position, même direction exacte)
+- `(25,61)`, `(26,61)`, `(30,62)` : <0.05m, angle 30°
+- `(21,55)` : 0.07m, angle 44° (borderline mais utile)
+- **24 candidats valides** au total, 15 sélectionnés distribués sur la trajectoire
+
+**Implémentation :** `_compute_loop_closure_pairs()` dans `p01_run_mast3r.py` — priorité haute dans la sélection (avant skip-2/skip-5). Cache vidé + relancé sur `mast3r_frames/` (chronologique).
+
+```bash
+# Commande lancée (EN COURS) :
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+conda run -n cloudspace python tools/p01_run_mast3r.py \
+  Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --max_pairs 100 --chunk_size 20
+# Puis :
+python tools/p01_dense_ply.py Results_frames_magician/20/05_18h33/mast3r_frames/ \
+  --checkpoint checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth \
+  --conf-thr 1.5 --voxel 0.01
+```
+
+**Résultat :** ✅ **SUCCÈS — meilleur résultat RGB-only obtenu (2026-05-30)**
+- 3.99M points, bounds Z [-5.76, 4.95] (10.7m range vs 16.6m Run 1 → ghost room très réduit)
+- Pièce à la bonne échelle, surfaces presque sans décalage, beaucoup de détails, zéro artefact IR
+- Fichier : `mast3r_frames/mast3r_dense_v01cm_conf1p5.ply` (103 MB — trop lourd pour git, garder local)
+- Run 1 sauvegardé : `mast3r_frames/mast3r_dense_v01cm_conf1p5_run1_chron.ply`
+
+---
+
+**Pipeline P02 — map-anything + poses RTAB-Map (EN COURS 2026-05-30)**
+
+**Stratégie :** map-anything reçoit RGB + intrinsèques Astra + pose RTAB-Map cam2world → prédit depth métrique sans artefact IR → refusion_hires.py avec ces depths + poses RTAB-Map (pas de mask, pas de scale global à estimer).
+
+**Avantages vs MASt3R seul :**
+- Scale métrique direct par frame (poses RTAB-Map = référence absolue)
+- Loop closure via RTAB-Map (pas via MASt3R)
+- Pas d'artefact IR (RGB-only)
+
+**Convention poses :** map-anything attend OpenCV cam2world (+X droit, +Y bas, +Z avant). RTAB-Map donne ROS world→camera (z haut, x devant). Conversion nécessaire dans le script.
+
+**Installation Linux GPU (2026-05-30) ✅ :**
+```bash
+# Env mapanything (Python 3.11) : /home/tiago/miniforge/envs/mapanything/
+# PyTorch 2.4.0+cu121, map-anything installé
+# Modèle DINOv2 ViT-G/14 : /home/tiago/.cache/torch/hub/ (4.23 GB, déjà téléchargé)
+# Poids map-anything : /home/tiago/.cache/huggingface/ (téléchargé automatiquement)
+# VRAM modèle : 4.9 GB float32 + autocast bf16 pour les activations
+# 1 frame à la fois (OOM si batch > 1 sur RTX 2070 8GB)
+```
+
+**Commande d'inférence (Linux GPU) :**
+```bash
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+/home/tiago/miniforge/envs/mapanything/bin/python tools/p02_mapanything_depth.py \
+  Results_frames_magician/20/05_18h33/scan_log.json
+# → mapanything_depths/snapshot_XXXXXX_depth_depth.png (86 fichiers)
+# ~30s/frame × 86 = ~40 min
+```
+
+**Validation 2 frames (2026-05-30) :**
+- Frame 0 : Astra median=4647mm, map-anything=5079mm (+9%) ✓
+- Frame 1 : Astra median=5205mm, map-anything=5537mm (+6%) ✓
+- Scale ancré correctement par poses RTAB-Map
+
+**Après inférence → fusion (conda activate cloudspace) :**
+```bash
+python tools/refusion_hires.py \
+  Results_frames_magician/20/05_18h33/scan_log.json \
+  --mast3r-depth-dir Results_frames_magician/20/05_18h33/mapanything_depths/ \
+  --voxel 0.01 --depth-max 3.0 --no-mesh --no-view
+# → scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply
+# Pas de --mask-rows : pas d'artefact IR dans ces depths
+```
+
+**Script à créer :** `tools/p02_mapanything_depth.py`
+- Entrée : `scan_log.json` (contient poses RTAB-Map + chemins images)
+- Sortie : `mapanything_depths/frame_XXXX_depth.png` (uint16 mm, 640×480)
+- Puis : `refusion_hires.py --mast3r-depth-dir mapanything_depths/ --no-mask` (pas de mask, pas d'artefact)
+
+**Clé API model.infer :**
+```python
+views = [{"img": rgb, "intrinsics": K_3x3, "camera_poses": T_cam2world_opencv, "is_metric_scale": torch.tensor([True])} for ...]
+predictions = model.infer(views, memory_efficient_inference=True, use_amp=True, amp_dtype="bf16")
+depth_z = predictions[i]["depth_z"]  # (H, W) metres
+```
 
 ---
 

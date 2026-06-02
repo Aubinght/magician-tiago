@@ -63,7 +63,8 @@ def refusion(log_path: Path, voxel: float, depth_max: float,
              bilateral: bool = False,
              mask_rows: Optional[tuple] = None,
              border_crop: int = 0,
-             override_poses: Optional[dict] = None) -> o3d.geometry.PointCloud:
+             override_poses: Optional[dict] = None,
+             mast3r_depth_dir: Optional[Path] = None) -> o3d.geometry.PointCloud:
     with open(log_path) as f:
         log = json.load(f)
 
@@ -80,11 +81,16 @@ def refusion(log_path: Path, voxel: float, depth_max: float,
     print(f"  {len(log)} frames dans le log — voxel={voxel*100:.0f} cm")
 
     intrinsic = _make_intrinsic()
+    # MASt3R depth : forcer CPU — le path GPU Open3D rejette les images
+    # float32 sans pixels à 0 (toutes les valeurs MASt3R sont > 1.7 m).
+    # Le path CPU (uint16 mm, depth_scale=1000) est plus robuste.
+    force_cpu = mast3r_depth_dir is not None
     tsdf = TSDFFusion(
         x_min=[-4.0, -3.0, -2.0],
         x_max=[ 4.0,  4.0,  4.0],
         voxel_size=voxel,
         depth_max=depth_max,
+        use_gpu=not force_cpu,
     )
     backend = "GPU" if tsdf.use_gpu else "CPU"
     print(f"  Backend : {backend}")
@@ -93,7 +99,16 @@ def refusion(log_path: Path, voxel: float, depth_max: float,
         depth_path = _PROJECT_ROOT / entry["depth_path"]
         rgb_path   = _PROJECT_ROOT / entry["rgb_path"]
 
-        depth_raw = cv2.imread(str(depth_path), cv2.IMREAD_UNCHANGED)
+        # Choisir la source depth : MASt3R (RGB-only) ou Astra (par défaut)
+        if mast3r_depth_dir is not None:
+            mast3r_name = Path(entry["depth_path"]).stem + "_depth.png"
+            mast3r_path = mast3r_depth_dir / mast3r_name
+            if mast3r_path.exists():
+                depth_raw = cv2.imread(str(mast3r_path), cv2.IMREAD_UNCHANGED)
+            else:
+                depth_raw = cv2.imread(str(depth_path), cv2.IMREAD_UNCHANGED)
+        else:
+            depth_raw = cv2.imread(str(depth_path), cv2.IMREAD_UNCHANGED)
         if depth_raw is None:
             print(f"  [!] frame {i+1} — depth introuvable : {depth_path.name}")
             continue
@@ -178,6 +193,8 @@ def main() -> None:
     parser.add_argument("--border-crop",   type=int,   default=0,    help="Rogne N pixels sur chaque bord de l'image depth (défaut: 0)")
     parser.add_argument("--override-poses", default=None,
                         help="JSON de poses raffinées {depth_path → {translation, quaternion}} (produit par p01_align_poses.py)")
+    parser.add_argument("--mast3r-depth-dir", default=None,
+                        help="Dossier contenant les depth maps MASt3R (frame_XXXX_depth.png) en remplacement des depth Astra")
     parser.add_argument("--no-mesh",      action="store_true",      help="Ne génère pas le mesh")
     parser.add_argument("--no-view",      action="store_true",      help="Pas de visu Open3D")
     args = parser.parse_args()
@@ -199,6 +216,8 @@ def main() -> None:
     suffix = f"_v{int(args.voxel*100):02d}cm_dmax{int(args.depth_max*10):02d}dm"
     if args.override_poses:
         suffix += "_p01"
+    if args.mast3r_depth_dir:
+        suffix += "_mast3rdepth"
     if args.bilateral:
         suffix += "_bilateral"
     if args.mask_rows is not None:
@@ -211,11 +230,16 @@ def main() -> None:
         suffix += f"_crop{args.border_crop}px"
 
     print(f"\n=== Re-fusion TSDF {args.voxel*100:.0f} cm ===")
+    mast3r_depth_dir = Path(args.mast3r_depth_dir).resolve() if args.mast3r_depth_dir else None
+    if mast3r_depth_dir:
+        print(f"  MASt3R depth maps : {mast3r_depth_dir}")
+
     pcd = refusion(log_path, voxel=args.voxel, depth_max=args.depth_max,
                    max_tilt_deg=args.max_tilt_deg, max_frames=args.max_frames,
                    bilateral=args.bilateral, mask_rows=args.mask_rows,
                    border_crop=args.border_crop,
-                   override_poses=override_poses)
+                   override_poses=override_poses,
+                   mast3r_depth_dir=mast3r_depth_dir)
 
     pcd_out = out_dir / f"scan_final_hires{suffix}.ply"
     o3d.io.write_point_cloud(str(pcd_out), pcd)
