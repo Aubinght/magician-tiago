@@ -484,14 +484,14 @@ Résultat : `step_0000.ply`, `step_0001.ply`, … `step_0050.ply` dans `imagined
 
 ## 11b. Qualité reconstruction — résumé
 
-**Commande optimale (validée 2026-05-21, double masque 2026-05-21) :**
+**Commande optimale (validée 2026-06-02) :**
 ```bash
 # Nuage
 python3 tools/refusion_hires.py scan_log.json \
   --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view
 # Mesh
 python3 tools/make_mesh_from_scan.py \
-  scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15.ply \
+  scan_final_hires_v01cm_dmax30dm_norows0-128.ply \
   --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view --output mesh.ply
 ```
 
@@ -533,7 +533,7 @@ Filtre bilatéral → inutile (aucune différence visuelle mesurée).
 
 **Contexte :** R01 confirmé — RTAB-Map publie `map→odom` avec loop closure. P01 est lancé quand même pour tester si MASt3R améliore la cohérence locale résiduelle.
 
-**Choix MASt3R vs MapAnything (2026-05-27, conversation retrouvée) :** MapAnything (Meta + CMU, arXiv sept. 2025) est un transformer universel qui unifie DUSt3R, MASt3R, VGGT, etc. Il a été évalué pour le projet. Conclusion : MASt3R est le moteur SfM sous-jacent à MapAnything, plus simple et direct pour notre besoin (poses caméra depuis RGB). MapAnything aurait en plus du depth refinement, mais le TSDF 1cm + double masque est déjà propre → gain marginal non justifié. MapAnything est à reconsidérer seulement si R01 avait été négatif (drift RTAB-Map non corrigé).
+**Choix MASt3R vs MapAnything (2026-05-27, conversation retrouvée) :** MapAnything (Meta + CMU, arXiv sept. 2025) est un transformer universel qui unifie DUSt3R, MASt3R, VGGT, etc. Il a été évalué pour le projet. Conclusion : MASt3R est le moteur SfM sous-jacent à MapAnything, plus simple et direct pour notre besoin (poses caméra depuis RGB). MapAnything aurait en plus du depth refinement, mais le TSDF 1cm + masque 0-128 est déjà propre → gain marginal non justifié. MapAnything est à reconsidérer seulement si R01 avait été négatif (drift RTAB-Map non corrigé).
 
 ### Scripts créés (tous dans `tools/`)
 
@@ -591,7 +591,7 @@ python3 tools/refusion_hires.py \
   Results_frames_magician/20/05_18h33/scan_log.json \
   --override-poses Results_frames_magician/20/05_18h33/mast3r_frames/override_poses.json \
   --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view
-# → scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_p01.ply
+# → scan_final_hires_v01cm_dmax30dm_norows0-128_p01.ply
 ```
 
 ### Détails techniques
@@ -626,7 +626,7 @@ python tools/refusion_hires.py \
 ## 11e. Pistes RGB-only point cloud — post-P01
 
 **Contexte (2026-05-30) :** P01 archivé. Deux raisons d'explorer des alternatives RGB-only :
-1. Astra a un artefact barre IR (masqué par `--mask-rows 50 128 --mask-rows-2 0 15`, mais des lignes depth sont perdues)
+1. Astra a un artefact barre IR (masqué par `--mask-rows 0 128`, mais des lignes depth sont perdues)
 2. MASt3R produit des depth maps prédites — testées, résultats mauvais (voir ci-dessous)
 
 ### Conclusion générale — 2026-05-30 ✅
@@ -635,7 +635,7 @@ python tools/refusion_hires.py \
 
 | Approche | Depth | Poses | Résultat |
 |---|---|---|---|
-| **Astra + double masque** | 1-2 mm ✓ | RTAB-Map ~3-7 cm drift | **Meilleur disponible** |
+| **Astra + masque 0-128** | 1-2 mm ✓ | RTAB-Map ~3-7 cm drift | **Meilleur disponible** |
 | MASt3R `get_pts3d()` chron | Triangulation ~1-5 cm ✓✓ | MASt3R (pas de loop closure) | Beau mais ghost room |
 | MASt3R `get_pts3d()` reordered | Triangulation ~1-5 cm | MASt3R (loop closure partiel) | Décalé, inutilisable |
 | Hybride MASt3R + RTAB-Map poses | Triangulation ~1-5 cm | RTAB-Map ~3-7 cm drift | ≈ Astra + mask (pas mieux) |
@@ -649,7 +649,7 @@ python tools/refusion_hires.py \
 - MASt3R avec loop closure → nécessite ≥ 500 paires → ≥ 16 GB VRAM (RTX 2070 insuffisant)
 - Améliorer les poses RTAB-Map (meilleure calibration, plus d'inliers, FK amélioré)
 
-**→ Meilleur résultat disponible : Astra + double masque** (`scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply` sur Mac)
+**→ Meilleur résultat disponible : Astra + masque 0-128** (`scan_final_hires_v01cm_dmax30dm_norows0-128_q035_mesh.ply` sur Mac)
 
 ### Résultats MASt3R depth maps (étape 4b) — ❌ ÉCHEC (2026-05-30)
 
@@ -664,7 +664,7 @@ python tools/refusion_hires.py \
 
 **Résultat :** `scan_final_hires_v01cm_dmax30dm_mast3rdepth.ply` (100 MB, 2M points) — qualité similaire à Astra sans masque. À ignorer.
 
-**Référence de qualité actuelle :** Astra + double masque — mesh `scan_final_hires_v01cm_dmax30dm_norows50-128_norows0-15_q035_mesh.ply`
+**Référence de qualité actuelle :** Astra + masque 0-128 — mesh `scan_final_hires_v01cm_dmax30dm_norows0-128_q035_mesh.ply`
 
 ### Pistes à explorer (priorité décroissante)
 
