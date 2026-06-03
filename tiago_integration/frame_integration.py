@@ -112,6 +112,8 @@ def integrate_capture(
             )
         # uint16 mm → float32 mètres ; 0 = no-return, laisser à 0 (TSDF l'ignore)
         depth_m = depth_raw.astype(np.float32) / depth_scale
+        # Artefact barre IR Orbbec Astra S — même masque que _load_real_frame()
+        depth_m[0:128, :] = 0.0
 
         bgr = cv2.imread(result['rgb_path'])
         if bgr is None:
