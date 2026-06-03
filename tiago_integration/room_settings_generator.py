@@ -71,9 +71,9 @@ ROOM_HEIGHT_M: float = 3.13    # hauteur de la pièce (à re-mesurer si différe
 
 # Position de départ de TIAGo dans la pièce (mètres depuis les murs)
 # Tiago est à l'origine ROS (0,0) — ces mesures définissent l'offset asymétrique.
-TIAGO_FROM_LEFT_M:  float = 6.47   # distance au mur gauche (7.43 m) → X_mag positif
-# → mur droit à -0.96 m (X_mag−, y_ROS−)
-TIAGO_FROM_BACK_M:  float = 2.75   # distance au mur derrière → Z_mag négatif = -2.75 m
+TIAGO_FROM_LEFT_M:  float = 5.93   # distance au mur gauche (7.43 m) → X_mag positif  (= 7.43 - 1.50 from right)
+# → mur droit à -1.50 m (X_mag−, y_ROS−)
+TIAGO_FROM_BACK_M:  float = 1.20   # distance au mur derrière → Z_mag négatif = -1.20 m
 
 # Marge de sécurité à partir des murs (mètres) — zone où TIAGo ne navigue pas
 WALL_MARGIN_M: float = 0.5
@@ -81,7 +81,7 @@ WALL_MARGIN_M: float = 0.5
 # --- Caméra ---
 # TODO : mesurer via : rosrun tf tf_echo /map /xtion_depth_optical_frame  (composante z)
 # sh source /opt/pal/gallium/setup.bash && rosrun tf tf_echo /base_footprint /xtion_depth_optical_frame
-CAMERA_HEIGHT_M: float = 1.393   # hauteur de la caméra au-dessus du sol (m)
+CAMERA_HEIGHT_M: float = 1.3923   # hauteur de la caméra au-dessus du sol (m)
 
 # Tolérance de hauteur de caméra (±, mètres) pour la grille de poses.
 # Faible car la hauteur de TIAGo est pratiquement fixe.
@@ -121,10 +121,10 @@ CAMERA_CONTRAST_FACTOR: float = 1.2
 # theta_idx : indice d'élévation dans [0, pose_n_theta-1]
 # azim_idx  : indice d'azimut dans [0, pose_n_azim-1]
 # Défaut : origine ROS (0,0), hauteur bas (w=0), horizontal (mid theta), face +Z_mag
-# X_mag=0 → index 2  (grille L=22, nav -0.46 à +5.97 m, step=0.306 m → idx2 ≈ 0.15 m)
-# Z_mag=0 → index 7  (grille H=29, nav -2.25 à +6.41 m, step=0.309 m → idx7 ≈ -0.09 m)
+# X_mag=0 → index 3  (grille L=22, nav -1.00 à +5.43 m, step=0.306 m → idx3 ≈ -0.08 m)
+# Z_mag=0 → index 2  (grille H=29, nav -0.70 à +8.16 m, step=0.316 m → idx2 ≈ -0.07 m)
 START_POSITIONS: List[List[int]] = [
-    [2, 0, 7, CAMERA_POSE_N_THETA // 2, 0],
+    [3, 0, 2, CAMERA_POSE_N_THETA // 2, 0],
 ]
 
 # --- Ratio de visibilité ---

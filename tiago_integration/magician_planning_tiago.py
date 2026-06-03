@@ -405,7 +405,7 @@ def compute_magician_trajectory_tiago(
             except Exception:
                 continue
         print(f"[MANUAL] Pose MAGICIAN la plus proche : idx={best_idx}  (dist {best_dist:.2f} u.)")
-        return best_idx
+        return torch.tensor(best_idx, device=device, dtype=torch.long)
 
     # ── Capture initiale (mode réel) ──────────────────────────────────────────
     #

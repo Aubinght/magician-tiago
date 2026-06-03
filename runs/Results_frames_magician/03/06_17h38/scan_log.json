@@ -1,0 +1,800 @@
+[
+  {
+    "translation": [
+      0.2198961709988695,
+      0.07846890513370189,
+      1.3921705556386552
+    ],
+    "quaternion": [
+      -0.504548605849846,
+      0.5087163615642744,
+      -0.49724821585696505,
+      0.48926739073726166
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_173820_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_173820_depth.png",
+    "head_joints": {
+      "head_1": 0.002366301372505042,
+      "head_2": -0.01618930904830007
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": null
+  },
+  {
+    "translation": [
+      -0.49273467252917835,
+      -0.14318124987084635,
+      1.392224496477668
+    ],
+    "quaternion": [
+      -0.521939342629498,
+      0.4905663341425867,
+      -0.47991268791073033,
+      0.5065647109735236
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_173859_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_173859_depth.png",
+    "head_joints": {
+      "head_1": -0.0007054781110049646,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -0.751093533905898,
+      -0.16722086504147018,
+      1.392280000246389
+    ],
+    "quaternion": [
+      0.5109268693936703,
+      -0.5017326888955298,
+      0.49103100039453695,
+      -0.4960913219123928
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_173940_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_173940_depth.png",
+    "head_joints": {
+      "head_1": -0.0007054781110049646,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -1.0664355609035985,
+      -0.174205200784265,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.515678470823636,
+      0.49684773492867157,
+      -0.4862877134753727,
+      0.5007417525512914
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174034_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174034_depth.png",
+    "head_joints": {
+      "head_1": -0.0007054781110049646,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -1.3631873258322453,
+      -0.19892410696060783,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.5190024974364579,
+      0.49337446694116066,
+      -0.48291496296681835,
+      0.5039952197868562
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174121_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174121_depth.png",
+    "head_joints": {
+      "head_1": -0.0007054781110049646,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -1.6596735484873362,
+      -0.25073986303021745,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.4918339868342964,
+      0.5204625696142193,
+      -0.50921433300268,
+      0.47740842691544616
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174229_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174229_depth.png",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -1.7281327420065236,
+      -0.4467752374701824,
+      1.392280000246389
+    ],
+    "quaternion": [
+      0.5108183459582738,
+      -0.5018431771053667,
+      0.4911382803188298,
+      -0.49598511331561923
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174315_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174315_depth.png",
+    "head_joints": {
+      "head_1": -0.0007054781110049646,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -2.008671889675652,
+      -0.6067518063767453,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.48567210128247995,
+      0.5262172241675631,
+      -0.514799924299191,
+      0.47137997514403646
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174357_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174357_depth.png",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -2.032577080015271,
+      -0.7043773750252225,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.5272647232072432,
+      0.48453469291263795,
+      -0.47433025302733445,
+      0.5120828586159369
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174436_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174436_depth.png",
+    "head_joints": {
+      "head_1": 0.0008304116307500387,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -2.0223253854019014,
+      -0.7298180993920819,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.49624574412560357,
+      0.5162578022770997,
+      -0.5051327465951336,
+      0.48172497479630594
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174508_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174508_depth.png",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -2.055217857780607,
+      -0.9885831409908901,
+      1.392295718357373
+    ],
+    "quaternion": [
+      -0.5195275115563757,
+      0.49273707305070547,
+      -0.48237436559957175,
+      0.5045951971529994
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174612_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174612_depth.png",
+    "head_joints": {
+      "head_1": -0.0007054781110049646,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -2.0547627923604703,
+      -0.9882661756994359,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.5186723858097974,
+      0.4937214935296289,
+      -0.4832519542157251,
+      0.503672107399177
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174639_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174639_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -1.7613469359296972,
+      -1.1558167962803507,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.4863022184878187,
+      0.5256349581873154,
+      -0.5142347900438025,
+      0.47199642343332593
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174710_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174710_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -1.7468386299338463,
+      -0.8501239463611037,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.48754619253197645,
+      0.5244813315289,
+      -0.5131150887942436,
+      0.4732134282508484
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174753_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174753_depth.png",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -1.746748493419825,
+      -0.8502802034979833,
+      1.3922800002463889
+    ],
+    "quaternion": [
+      -0.4871678361446868,
+      0.5248327889917499,
+      -0.5134562131424362,
+      0.4728432723542485
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174818_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174818_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -1.6785485590876812,
+      -0.5668733824117762,
+      1.3921350673247619
+    ],
+    "quaternion": [
+      -0.48652720119931514,
+      0.5261565884946593,
+      -0.5139689225616497,
+      0.4714726646557994
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174855_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174855_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": -0.01618930904830007
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -1.9639367214542809,
+      -0.5028569933550503,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.48782622563650013,
+      0.5242208795498339,
+      -0.5128622929411587,
+      0.47348739318421385
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_174958_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_174958_depth.png",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -2.3045796221118593,
+      -0.5345391505889032,
+      1.392280000246389
+    ],
+    "quaternion": [
+      -0.5157065890845619,
+      0.49681854932109987,
+      -0.48625937322795937,
+      0.500769273191953
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175052_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175052_depth.png",
+    "head_joints": {
+      "head_1": 0.0008304116307500387,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -2.3215416412853793,
+      -0.7330520401725042,
+      1.3922262462105457
+    ],
+    "quaternion": [
+      -0.5188326078779184,
+      0.4938415364109402,
+      -0.483100071884501,
+      0.5035350856326403
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175150_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175150_depth.png",
+    "head_joints": {
+      "head_1": 0.0008304116307500387,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": -0.0
+  },
+  {
+    "translation": [
+      -2.3739068087745756,
+      -0.7375458109478374,
+      1.4293242330019291
+    ],
+    "quaternion": [
+      -0.3638621906064233,
+      0.3531436691245085,
+      -0.5953179156937858,
+      0.6232900083094394
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175220_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175220_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": 0.5183003210824433
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -2.162736382346749,
+      -0.7398602011826141,
+      1.4293242330019291
+    ],
+    "quaternion": [
+      -0.3644427463191092,
+      0.35254450704983487,
+      -0.594291573825179,
+      0.6242686765205876
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175255_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175255_depth.png",
+    "head_joints": {
+      "head_1": 0.0008304116307500387,
+      "head_2": 0.5183003210824433
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -1.866075897852009,
+      -0.7592273664422946,
+      1.4293876898358264
+    ],
+    "quaternion": [
+      -0.3626774957222665,
+      0.35341251893145675,
+      -0.596813246741923,
+      0.6223974406056894
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175333_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175333_depth.png",
+    "head_joints": {
+      "head_1": 0.002366301372505042,
+      "head_2": 0.5198362108241983
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -1.5405454652291923,
+      -0.8096239952811657,
+      1.4293876898358264
+    ],
+    "quaternion": [
+      -0.33623603014781334,
+      0.37865644913468777,
+      -0.640160049082025,
+      0.5777194276796027
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175405_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175405_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": 0.5198362108241983
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -1.2425998452639966,
+      -0.8048794020330816,
+      1.4293876898358264
+    ],
+    "quaternion": [
+      -0.34138849801427684,
+      0.37401773736603416,
+      -0.6321908117056018,
+      0.5864293675747837
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175433_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175433_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": 0.5198362108241983
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -1.155593868625758,
+      -0.58829275012444,
+      1.4293876898358264
+    ],
+    "quaternion": [
+      -0.34462719029508077,
+      0.37103567773216906,
+      -0.6270686865546001,
+      0.5919032757992111
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175507_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175507_depth.png",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": 0.5198362108241983
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -0.931107978023365,
+      -0.5729264752813055,
+      1.4293876898358264
+    ],
+    "quaternion": [
+      -0.343895171243331,
+      0.3717142526677876,
+      -0.6282341707696849,
+      0.59066610892828
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175535_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175535_depth.png",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": 0.5198362108241983
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -0.6283517297566914,
+      -0.5382015501310219,
+      1.4293876898358264
+    ],
+    "quaternion": [
+      -0.34405194325649835,
+      0.37156915208649793,
+      -0.6279849503955147,
+      0.5909310684300592
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175607_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175607_depth.png",
+    "head_joints": {
+      "head_1": -0.002241367852759968,
+      "head_2": 0.5198362108241983
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -0.32634972951652275,
+      -0.5044822412536313,
+      1.4293876898358264
+    ],
+    "quaternion": [
+      -0.3579001707677706,
+      0.3582496925403459,
+      -0.6051152810483277,
+      0.6143290015951972
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175634_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175634_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": 0.5198362108241983
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -0.020003795944789543,
+      -0.5023645839979334,
+      1.4293876898358264
+    ],
+    "quaternion": [
+      -0.34557756915780985,
+      0.3701506695061226,
+      -0.6255487028347767,
+      0.5935094320572141
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175705_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175705_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": 0.5198362108241983
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.5235987755982988
+  },
+  {
+    "translation": [
+      -0.042077366969322794,
+      -0.5025051824267193,
+      1.4351325102799415
+    ],
+    "quaternion": [
+      -0.28612691274056823,
+      0.3094272520312602,
+      -0.6571871851538156,
+      0.6248929261685866
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175735_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175735_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": 0.7118224285435746
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.79
+  },
+  {
+    "translation": [
+      0.26273920611317847,
+      -0.5213447816836319,
+      1.4351325102799417
+    ],
+    "quaternion": [
+      -0.29066630730792276,
+      0.30516705636428415,
+      -0.6478850691706529,
+      0.6345321919742705
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175808_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175808_depth.png",
+    "head_joints": {
+      "head_1": 0.002366301372505042,
+      "head_2": 0.7133583182853296
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.79
+  },
+  {
+    "translation": [
+      0.26637332495291,
+      -0.48141599973796434,
+      1.4351606812587636
+    ],
+    "quaternion": [
+      -0.39047834519680635,
+      0.1566974526485677,
+      -0.32606026005680067,
+      0.8465561275411722
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175845_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175845_depth.png",
+    "head_joints": {
+      "head_1": 0.0008304116307500387,
+      "head_2": 0.7133583182853296
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.79
+  },
+  {
+    "translation": [
+      0.3306468322484473,
+      -0.7602444802624624,
+      1.4351606812587636
+    ],
+    "quaternion": [
+      -0.389043243466306,
+      0.16022728995836782,
+      -0.3337134991378217,
+      0.8435685335282516
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_175929_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_175929_depth.png",
+    "head_joints": {
+      "head_1": 0.002366301372505042,
+      "head_2": 0.7133583182853296
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.79
+  },
+  {
+    "translation": [
+      0.5785080777361076,
+      -0.7831724752220703,
+      1.4351606812587636
+    ],
+    "quaternion": [
+      -0.3895313605818493,
+      0.15903694180107864,
+      -0.33113251275274247,
+      0.8445850041670575
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_180021_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_180021_depth.png",
+    "head_joints": {
+      "head_1": 0.002366301372505042,
+      "head_2": 0.7133583182853296
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.79
+  },
+  {
+    "translation": [
+      0.5787761670514362,
+      -0.7842658420692769,
+      1.4351606812587634
+    ],
+    "quaternion": [
+      -0.3891312467175234,
+      0.16001344494214245,
+      -0.33324981772400136,
+      0.8437518173329962
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_180056_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_180056_depth.png",
+    "head_joints": {
+      "head_1": -0.003777257594514971,
+      "head_2": 0.7133583182853296
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.79
+  },
+  {
+    "translation": [
+      0.6561399944093361,
+      -1.0384500063063884,
+      1.4351606812587636
+    ],
+    "quaternion": [
+      -0.3872084283067545,
+      0.16461185492667024,
+      -0.34322149452854306,
+      0.8397449469686656
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_180138_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_180138_depth.png",
+    "head_joints": {
+      "head_1": 0.002366301372505042,
+      "head_2": 0.7133583182853296
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.79
+  },
+  {
+    "translation": [
+      0.9309226353850997,
+      -1.1874462873307061,
+      1.435140085777268
+    ],
+    "quaternion": [
+      -0.390312829333316,
+      0.15846939142618854,
+      -0.3294337403744241,
+      0.8449951230283826
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_180253_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_180253_depth.png",
+    "head_joints": {
+      "head_1": 0.0008304116307500387,
+      "head_2": 0.7133583182853296
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": 0.79
+  },
+  {
+    "translation": [
+      -1.729700908266439,
+      -2.8455680680389586,
+      1.392280000246389
+    ],
+    "quaternion": [
+      0.5127395245263416,
+      -0.49988012259266323,
+      0.48923220087441865,
+      -0.4978653398789854
+    ],
+    "rgb_path": "captured_data/snapshot_20260603_180526_rgb.jpg",
+    "depth_path": "captured_data/snapshot_20260603_180526_depth.png",
+    "head_joints": {
+      "head_1": 0.002366301372505042,
+      "head_2": -0.014653419306545068
+    },
+    "pose_source": "fk",
+    "commanded_tilt_rad": null
+  }
+]

@@ -1,0 +1,53 @@
+{
+  "partial": false,
+  "n_poses_visited": 1,
+  "n_points_cloud": 95186,
+  "coverage_evolution": [
+    0.0007836990595611285,
+    0.0007836990595611285,
+    0.0007836990595611285,
+    0.0007836990595611285,
+    0.0007836990595611285,
+    0.0007836990595611285,
+    0.0007836990595611285
+  ],
+  "config": "/home/tiago/Bureau/Magician_for_tiago/configs/test/test_tiago_room_config.json",
+  "scan_log": "/home/tiago/Bureau/Magician_for_tiago/Results_frames_magician/03/06_17h13/scan_log.json",
+  "n_captures": 1,
+  "n_nav_success": 0,
+  "n_nav_failed": 6,
+  "n_skipped_interactive": 0,
+  "nav_success_rate": 0.0,
+  "acquisition_start": null,
+  "acquisition_end": null,
+  "acquisition_duration_s": null,
+  "nav_time": {
+    "n": 0,
+    "mean_s": null,
+    "min_s": null,
+    "max_s": null,
+    "total_s": null
+  },
+  "capture_time": {
+    "n": 0,
+    "mean_s": null,
+    "min_s": null,
+    "max_s": null,
+    "total_s": null
+  },
+  "beam_search_time": {
+    "n": 7,
+    "mean_s": 2.49,
+    "min_s": 0.0,
+    "max_s": 3.25,
+    "total_s": 17.44
+  },
+  "total_compute_s": 96.8,
+  "reconstruction_bbox": {
+    "x_m": 10.526,
+    "y_m": 16.207,
+    "z_m": 7.373,
+    "volume_m3": 1257.916
+  },
+  "fk_head_tilt_stability": null
+}

@@ -1,0 +1,1382 @@
+[
+  {
+    "step": 0,
+    "n_gaussians": 371,
+    "n_unseen": 218,
+    "n_beam_candidates": 90,
+    "beam_steps_done": 10,
+    "chosen_score": 16900.9249,
+    "t_beam_s": 5.53,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      17,
+      0,
+      23,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -1.852,
+      13.423,
+      -5.503,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -0.736,
+      "y_m": -0.287,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 1,
+    "n_gaussians": 2041,
+    "n_unseen": 1584,
+    "n_beam_candidates": 90,
+    "beam_steps_done": 10,
+    "chosen_score": 40447.8342,
+    "t_beam_s": 5.3,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      17,
+      0,
+      22,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -1.852,
+      13.423,
+      -8.559,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.041,
+      "y_m": -0.287,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 2,
+    "n_gaussians": 2901,
+    "n_unseen": 2261,
+    "n_beam_candidates": 90,
+    "beam_steps_done": 10,
+    "chosen_score": 48025.2251,
+    "t_beam_s": 5.38,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      17,
+      0,
+      21,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -1.852,
+      13.423,
+      -11.614,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.347,
+      "y_m": -0.287,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 3,
+    "n_gaussians": 7429,
+    "n_unseen": 6282,
+    "n_beam_candidates": 90,
+    "beam_steps_done": 10,
+    "chosen_score": 65304.8564,
+    "t_beam_s": 5.46,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      17,
+      0,
+      20,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -1.852,
+      13.423,
+      -14.669,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.652,
+      "y_m": -0.287,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 4,
+    "n_gaussians": 8062,
+    "n_unseen": 6639,
+    "n_beam_candidates": 90,
+    "beam_steps_done": 10,
+    "chosen_score": 66613.5371,
+    "t_beam_s": 5.62,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      17,
+      0,
+      19,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -1.852,
+      13.423,
+      -17.724,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.958,
+      "y_m": -0.287,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 5,
+    "n_gaussians": 7288,
+    "n_unseen": 5855,
+    "n_beam_candidates": 88,
+    "beam_steps_done": 10,
+    "chosen_score": 72325.1733,
+    "t_beam_s": 5.87,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      0,
+      19,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      13.423,
+      -17.724,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.958,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 6,
+    "n_gaussians": 7359,
+    "n_unseen": 5853,
+    "n_beam_candidates": 90,
+    "beam_steps_done": 10,
+    "chosen_score": 61072.2896,
+    "t_beam_s": 5.7,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      0,
+      18,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      13.423,
+      -20.779,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.263,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 7,
+    "n_gaussians": 6678,
+    "n_unseen": 5101,
+    "n_beam_candidates": 83,
+    "beam_steps_done": 10,
+    "chosen_score": 75305.6699,
+    "t_beam_s": 5.67,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      0,
+      18,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      13.423,
+      -20.779,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.263,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 8,
+    "n_gaussians": 5111,
+    "n_unseen": 3717,
+    "n_beam_candidates": 83,
+    "beam_steps_done": 10,
+    "chosen_score": 78447.2026,
+    "t_beam_s": 5.41,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      18,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      -20.779,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.263,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 9,
+    "n_gaussians": 5368,
+    "n_unseen": 3992,
+    "n_beam_candidates": 81,
+    "beam_steps_done": 10,
+    "chosen_score": 73890.0737,
+    "t_beam_s": 6.51,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      14,
+      1,
+      18,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -10.62,
+      14.423,
+      -20.779,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.263,
+      "y_m": -1.163,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 10,
+    "n_gaussians": 4799,
+    "n_unseen": 3500,
+    "n_beam_candidates": 71,
+    "beam_steps_done": 10,
+    "chosen_score": 76480.1787,
+    "t_beam_s": 5.25,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      14,
+      0,
+      18,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -10.62,
+      13.423,
+      -20.779,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.263,
+      "y_m": -1.163,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 11,
+    "n_gaussians": 4866,
+    "n_unseen": 3579,
+    "n_beam_candidates": 80,
+    "beam_steps_done": 10,
+    "chosen_score": 69013.7153,
+    "t_beam_s": 5.32,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      14,
+      0,
+      19,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -10.62,
+      13.423,
+      -17.724,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.958,
+      "y_m": -1.163,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 12,
+    "n_gaussians": 4688,
+    "n_unseen": 3360,
+    "n_beam_candidates": 87,
+    "beam_steps_done": 10,
+    "chosen_score": 65085.9927,
+    "t_beam_s": 5.38,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      0,
+      19,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      13.423,
+      -17.724,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.958,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 13,
+    "n_gaussians": 4275,
+    "n_unseen": 3044,
+    "n_beam_candidates": 87,
+    "beam_steps_done": 10,
+    "chosen_score": 65315.3276,
+    "t_beam_s": 5.28,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      19,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      -17.724,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.958,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 14,
+    "n_gaussians": 4361,
+    "n_unseen": 3163,
+    "n_beam_candidates": 86,
+    "beam_steps_done": 10,
+    "chosen_score": 61989.2124,
+    "t_beam_s": 5.44,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      19,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      -17.724,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.958,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 15,
+    "n_gaussians": 4197,
+    "n_unseen": 3000,
+    "n_beam_candidates": 81,
+    "beam_steps_done": 10,
+    "chosen_score": 57418.1997,
+    "t_beam_s": 5.55,
+    "nav_result": "skipped_interactive",
+    "chosen_pose_idx": [
+      17,
+      1,
+      19,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -1.852,
+      14.423,
+      -17.724,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.958,
+      "y_m": -0.287,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 16,
+    "n_gaussians": 4226,
+    "n_unseen": 3031,
+    "n_beam_candidates": 82,
+    "beam_steps_done": 10,
+    "chosen_score": 62861.7935,
+    "t_beam_s": 5.47,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      18,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      -20.779,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.263,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 17,
+    "n_gaussians": 4377,
+    "n_unseen": 3190,
+    "n_beam_candidates": 84,
+    "beam_steps_done": 10,
+    "chosen_score": 61754.7363,
+    "t_beam_s": 5.42,
+    "nav_result": "skipped_interactive",
+    "chosen_pose_idx": [
+      17,
+      1,
+      18,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -1.852,
+      14.423,
+      -20.779,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.263,
+      "y_m": -0.287,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 18,
+    "n_gaussians": 4142,
+    "n_unseen": 2943,
+    "n_beam_candidates": 87,
+    "beam_steps_done": 10,
+    "chosen_score": 61369.3286,
+    "t_beam_s": 5.1,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      17,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      -23.834,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.569,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 19,
+    "n_gaussians": 6124,
+    "n_unseen": 4630,
+    "n_beam_candidates": 80,
+    "beam_steps_done": 10,
+    "chosen_score": 56322.7788,
+    "t_beam_s": 5.61,
+    "nav_result": "failed",
+    "chosen_pose_idx": [
+      17,
+      1,
+      17,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -1.852,
+      14.423,
+      -23.834,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.569,
+      "y_m": -0.287,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 19,
+    "n_gaussians": 6316,
+    "n_unseen": 4785,
+    "n_beam_candidates": 80,
+    "beam_steps_done": 10,
+    "chosen_score": 55600.1533,
+    "t_beam_s": 5.52,
+    "nav_result": "failed",
+    "chosen_pose_idx": [
+      16,
+      0,
+      17,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      13.423,
+      -23.834,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.569,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 19,
+    "n_gaussians": 6912,
+    "n_unseen": 5273,
+    "n_beam_candidates": 83,
+    "beam_steps_done": 10,
+    "chosen_score": 53213.48,
+    "t_beam_s": 5.37,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      17,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      -23.834,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.569,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  },
+  {
+    "step": 20,
+    "n_gaussians": 4680,
+    "n_unseen": 3758,
+    "n_beam_candidates": 86,
+    "beam_steps_done": 10,
+    "chosen_score": 32374.9563,
+    "t_beam_s": 5.43,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      17,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      -23.834,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.569,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 21,
+    "n_gaussians": 3772,
+    "n_unseen": 2541,
+    "n_beam_candidates": 87,
+    "beam_steps_done": 10,
+    "chosen_score": 75088.1328,
+    "t_beam_s": 5.09,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      18,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      -20.779,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -2.263,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 22,
+    "n_gaussians": 2461,
+    "n_unseen": 1718,
+    "n_beam_candidates": 88,
+    "beam_steps_done": 10,
+    "chosen_score": 34642.4172,
+    "t_beam_s": 5.37,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      19,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      -17.724,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.958,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 23,
+    "n_gaussians": 2037,
+    "n_unseen": 1400,
+    "n_beam_candidates": 76,
+    "beam_steps_done": 10,
+    "chosen_score": 30677.0078,
+    "t_beam_s": 4.76,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      20,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      -14.669,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.652,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 24,
+    "n_gaussians": 1171,
+    "n_unseen": 716,
+    "n_beam_candidates": 70,
+    "beam_steps_done": 10,
+    "chosen_score": 33703.1816,
+    "t_beam_s": 4.97,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      21,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      -11.614,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.347,
+      "y_m": -0.871,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 25,
+    "n_gaussians": 673,
+    "n_unseen": 363,
+    "n_beam_candidates": 73,
+    "beam_steps_done": 10,
+    "chosen_score": 40304.2966,
+    "t_beam_s": 4.86,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      21,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      -11.614,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.347,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 26,
+    "n_gaussians": 567,
+    "n_unseen": 311,
+    "n_beam_candidates": 73,
+    "beam_steps_done": 10,
+    "chosen_score": 42595.9551,
+    "t_beam_s": 4.57,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      22,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      -8.559,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -1.041,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 27,
+    "n_gaussians": 505,
+    "n_unseen": 272,
+    "n_beam_candidates": 76,
+    "beam_steps_done": 10,
+    "chosen_score": 42061.7324,
+    "t_beam_s": 4.53,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      23,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      -5.503,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -0.736,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 28,
+    "n_gaussians": 487,
+    "n_unseen": 259,
+    "n_beam_candidates": 79,
+    "beam_steps_done": 10,
+    "chosen_score": 41598.0784,
+    "t_beam_s": 4.64,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      24,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      -2.448,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -0.43,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 29,
+    "n_gaussians": 490,
+    "n_unseen": 258,
+    "n_beam_candidates": 64,
+    "beam_steps_done": 10,
+    "chosen_score": 40709.9783,
+    "t_beam_s": 4.33,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      25,
+      1,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      0.607,
+      -30.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -0.125,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": 30.0
+    }
+  },
+  {
+    "step": 30,
+    "n_gaussians": 435,
+    "n_unseen": 221,
+    "n_beam_candidates": 60,
+    "beam_steps_done": 10,
+    "chosen_score": 40707.9326,
+    "t_beam_s": 4.2,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      25,
+      0,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      0.607,
+      -60.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -0.125,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 31,
+    "n_gaussians": 261,
+    "n_unseen": 153,
+    "n_beam_candidates": 71,
+    "beam_steps_done": 10,
+    "chosen_score": 16850.7479,
+    "t_beam_s": 4.75,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      26,
+      0,
+      0
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      3.662,
+      -60.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.181,
+      "y_m": -0.579,
+      "theta_deg": 0.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 32,
+    "n_gaussians": 235,
+    "n_unseen": 115,
+    "n_beam_candidates": 75,
+    "beam_steps_done": 10,
+    "chosen_score": 15836.5541,
+    "t_beam_s": 4.81,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      16,
+      1,
+      26,
+      0,
+      1
+    ],
+    "chosen_pose_magician": [
+      -4.775,
+      14.423,
+      3.662,
+      -60.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.307,
+      "y_m": -0.68,
+      "theta_deg": 45.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 33,
+    "n_gaussians": 587,
+    "n_unseen": 352,
+    "n_beam_candidates": 71,
+    "beam_steps_done": 10,
+    "chosen_score": 25395.885,
+    "t_beam_s": 4.81,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      26,
+      0,
+      1
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      3.662,
+      -60.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.307,
+      "y_m": -0.972,
+      "theta_deg": 45.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 34,
+    "n_gaussians": 471,
+    "n_unseen": 287,
+    "n_beam_candidates": 90,
+    "beam_steps_done": 10,
+    "chosen_score": 23071.78,
+    "t_beam_s": 5.44,
+    "nav_result": "failed",
+    "chosen_pose_idx": [
+      14,
+      1,
+      26,
+      0,
+      1
+    ],
+    "chosen_pose_magician": [
+      -10.62,
+      14.423,
+      3.662,
+      -60.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.307,
+      "y_m": -1.265,
+      "theta_deg": 45.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 34,
+    "n_gaussians": 450,
+    "n_unseen": 284,
+    "n_beam_candidates": 70,
+    "beam_steps_done": 10,
+    "chosen_score": 20402.0897,
+    "t_beam_s": 4.31,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      1,
+      27,
+      0,
+      1
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      14.423,
+      6.717,
+      -60.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.612,
+      "y_m": -0.972,
+      "theta_deg": 45.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 35,
+    "n_gaussians": 379,
+    "n_unseen": 193,
+    "n_beam_candidates": 89,
+    "beam_steps_done": 10,
+    "chosen_score": 19230.2992,
+    "t_beam_s": 5.0,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      15,
+      0,
+      27,
+      0,
+      1
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      13.423,
+      6.717,
+      -60.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.612,
+      "y_m": -0.972,
+      "theta_deg": 45.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 36,
+    "n_gaussians": 359,
+    "n_unseen": 171,
+    "n_beam_candidates": 90,
+    "beam_steps_done": 10,
+    "chosen_score": 20805.9141,
+    "t_beam_s": 5.09,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      14,
+      0,
+      27,
+      0,
+      1
+    ],
+    "chosen_pose_magician": [
+      -10.62,
+      13.423,
+      6.717,
+      -60.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.612,
+      "y_m": -1.265,
+      "theta_deg": 45.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 37,
+    "n_gaussians": 342,
+    "n_unseen": 184,
+    "n_beam_candidates": 89,
+    "beam_steps_done": 10,
+    "chosen_score": 17236.1228,
+    "t_beam_s": 5.1,
+    "nav_result": "failed",
+    "chosen_pose_idx": [
+      13,
+      0,
+      27,
+      0,
+      1
+    ],
+    "chosen_pose_magician": [
+      -13.543,
+      13.423,
+      6.717,
+      -60.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.612,
+      "y_m": -1.557,
+      "theta_deg": 45.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 37,
+    "n_gaussians": 389,
+    "n_unseen": 194,
+    "n_beam_candidates": 70,
+    "beam_steps_done": 10,
+    "chosen_score": 21762.2295,
+    "t_beam_s": 4.26,
+    "nav_result": "success",
+    "chosen_pose_idx": [
+      14,
+      0,
+      28,
+      0,
+      1
+    ],
+    "chosen_pose_magician": [
+      -10.62,
+      13.423,
+      9.772,
+      -60.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.918,
+      "y_m": -1.265,
+      "theta_deg": 45.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 38,
+    "n_gaussians": 427,
+    "n_unseen": 239,
+    "n_beam_candidates": 70,
+    "beam_steps_done": 10,
+    "chosen_score": 26319.3264,
+    "t_beam_s": 4.35,
+    "nav_result": "failed",
+    "chosen_pose_idx": [
+      14,
+      0,
+      28,
+      0,
+      2
+    ],
+    "chosen_pose_magician": [
+      -10.62,
+      13.423,
+      9.772,
+      -60.0,
+      90.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 1.079,
+      "y_m": -1.247,
+      "theta_deg": 90.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 38,
+    "n_gaussians": 423,
+    "n_unseen": 234,
+    "n_beam_candidates": 70,
+    "beam_steps_done": 10,
+    "chosen_score": 19135.9236,
+    "t_beam_s": 3.59,
+    "nav_result": "failed",
+    "chosen_pose_idx": [
+      15,
+      0,
+      28,
+      0,
+      1
+    ],
+    "chosen_pose_magician": [
+      -7.698,
+      13.423,
+      9.772,
+      -60.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.918,
+      "y_m": -0.972,
+      "theta_deg": 45.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 38,
+    "n_gaussians": 433,
+    "n_unseen": 231,
+    "n_beam_candidates": 55,
+    "beam_steps_done": 10,
+    "chosen_score": 19280.1267,
+    "t_beam_s": 3.22,
+    "nav_result": "failed",
+    "chosen_pose_idx": [
+      14,
+      0,
+      28,
+      0,
+      0
+    ],
+    "chosen_pose_magician": [
+      -10.62,
+      13.423,
+      9.772,
+      -60.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.792,
+      "y_m": -1.163,
+      "theta_deg": 0.0,
+      "tilt_deg": 45.3
+    }
+  },
+  {
+    "step": 38,
+    "n_gaussians": 431,
+    "n_unseen": 228,
+    "n_beam_candidates": 39,
+    "beam_steps_done": 10,
+    "chosen_score": 20669.6251,
+    "t_beam_s": 1.93,
+    "nav_result": "failed",
+    "chosen_pose_idx": [
+      14,
+      0,
+      28,
+      1,
+      1
+    ],
+    "chosen_pose_magician": [
+      -10.62,
+      13.423,
+      9.772,
+      -30.0,
+      45.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": 0.918,
+      "y_m": -1.265,
+      "theta_deg": 45.0,
+      "tilt_deg": 30.0
+    }
+  }
+]

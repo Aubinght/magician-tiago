@@ -1,0 +1,32 @@
+[
+  {
+    "step": 0,
+    "n_gaussians": 424,
+    "n_unseen": 223,
+    "n_beam_candidates": 90,
+    "beam_steps_done": 10,
+    "chosen_score": 17118.8094,
+    "t_beam_s": 5.55,
+    "nav_result": "failed",
+    "chosen_pose_idx": [
+      17,
+      0,
+      23,
+      2,
+      0
+    ],
+    "chosen_pose_magician": [
+      -1.852,
+      13.423,
+      -5.503,
+      0.0,
+      0.0
+    ],
+    "chosen_pose_ros": {
+      "x_m": -0.736,
+      "y_m": -0.287,
+      "theta_deg": 0.0,
+      "tilt_deg": -0.0
+    }
+  }
+]

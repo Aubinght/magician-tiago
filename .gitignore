@@ -7,9 +7,16 @@ scene_complete/
 # Large data directories — ne pas versionner
 neuschwanstein/
 output_dry_run/
-# Gros nuages de points PLY (dépasse les limites GitHub >50 MB)
-Results_frames_magician/**/*hires_v01cm_dmax*.ply
-Results_frames_magician/**/mast3r_dense*.ply
+# Frames .pt (RGB+depth+pose encodés, ~4 MB chacune)
+Results_frames_magician/**/*.pt
+# Nuages de points PLY lourds
+Results_frames_magician/**/*.ply
+# Répertoires de cache lourds dans les runs
+Results_frames_magician/**/tsdf_snapshots/
+Results_frames_magician/**/imagined_gaussians/
+Results_frames_magician/**/frames_cache/
+# Depth PNG (16-bit, non nécessaires si on a les .pt)
+captured_data/**/*_depth.png
 # MASt3R — repo externe, ne pas versionner
 mast3r/
 # map-anything — repo externe cloné localement
