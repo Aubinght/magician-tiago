@@ -281,7 +281,7 @@ def compute_magician_trajectory_tiago(
     def _base_key(pose_arr) -> tuple:
         """Clé de position de base : (X_mag, Y_mag, azim_deg) arrondie à 2 décimales.
         Même base = même (x,y,theta_robot), peu importe le head tilt."""
-        return (round(pose_arr[0], 2), round(pose_arr[1], 2), round(pose_arr[4], 2))
+        return (round(float(pose_arr[0]), 2), round(float(pose_arr[1]), 2), round(float(pose_arr[4]), 2))
 
     # ── Fermetures partagées ──────────────────────────────────────────────────
 
@@ -299,7 +299,7 @@ def compute_magician_trajectory_tiago(
             mask            = (mask * error_mask).bool(),
             images          = rgb,
             fov_cameras     = fov_camera,
-            gathering_factor= params.gathering_factor * 2,
+            gathering_factor= params.gathering_factor * 4,
             fov_range       = params.sensor_range,
         )
 
@@ -360,7 +360,7 @@ def compute_magician_trajectory_tiago(
             depth[:, 0:128, :, :] = -1.0
             mask[:, 0:128, :, :] = False
 
-        # Clip à sensor_range : pixels au-delà de 3 m sont du bruit Astra → invalides.
+        # Clip à sensor_range (configurable) : pixels au-delà invalides.
         far = depth > params.sensor_range
         depth[far] = -1.0
         mask[far]  = False
