@@ -31,6 +31,8 @@ Arguments
 --no_tsdf           : Désactiver l'intégration TSDF
 --no_interactive    : Désactiver la confirmation manuelle avant chaque pose
 --save_tsdf_every N : Dumper un PLY TSDF partiel tous les N steps (0 = désactivé)
+--mapanything       : Remplacer la depth Astra par map-anything RGB-only (sensor_range→6m, TSDF désactivé)
+--mapanything_python: Chemin vers l'interpréteur Python de l'env mapanything
 
 Structure de sortie (dans output_dir/)
 --------------------------------------
@@ -87,6 +89,9 @@ from pytorch3d.renderer import FoVPerspectiveCameras
 
 from tiago_integration import TSDFFusion, CameraIntrinsics, compute_magician_trajectory_tiago
 from tiago_integration.capture_provider import RobotCaptureProvider
+from tiago_integration.mapanything_client import (
+    DEFAULT_MA_PYTHON, MapAnythingClient, MapAnythingCaptureFnWrapper,
+)
 
 from telecommande.client import TiagoClient
 from magician_bridge import MagicianTiagoBridge
@@ -318,6 +323,12 @@ def main():
                         help="Ouvrir une fenêtre Open3D de visualisation temps réel du TSDF.")
     parser.add_argument("--save_tsdf_every", type=int, default=0,
                         help="Dumper un PLY TSDF dans tsdf_snapshots/ tous les N steps (0 = désactivé).")
+    parser.add_argument("--mapanything", action="store_true",
+                        help="Remplacer la depth Astra par map-anything RGB-only. "
+                             "Active automatiquement --no_tsdf et sensor_range=60 (6m).")
+    parser.add_argument("--mapanything_python", default=DEFAULT_MA_PYTHON,
+                        help="Chemin vers l'interpréteur Python de l'env mapanything "
+                             f"(défaut : {DEFAULT_MA_PYTHON}).")
     args = parser.parse_args()
 
     # ── Output dir auto-timestampé ─────────────────────────────────────────────
@@ -330,6 +341,10 @@ def main():
         )
 
     interactive = not args.no_interactive
+
+    # Initialisé ici pour être accessible dans le finally même si le try lève
+    ma_client = MapAnythingClient(server_python=args.mapanything_python) \
+        if args.mapanything else None
 
     # ── Connexion SSH ─────────────────────────────────────────────────────────
     pw_file = os.path.join(_ROOT, "tiago_commandes", "password.txt")
@@ -369,6 +384,11 @@ def main():
         params.beam_steps           = test_config.get('beam_steps', 10)
         params.sensor_range         = test_config.get('sensor_range', params.sensor_range)
         params.memory_dir_name      = "real_memory"
+
+        if args.mapanything:
+            params.sensor_range = 60.0   # map-anything voit jusqu'à 6 m
+            args.no_tsdf        = True   # TSDF dégrade avec MA (cf. P03 conclusion)
+            # numGPU laissé tel quel : MAGICIAN garde le GPU, map-anything fait le swap CPU↔GPU à chaque frame
 
         if args.n_poses is not None:
             params.n_poses_in_trajectory = args.n_poses
@@ -427,6 +447,14 @@ def main():
         capture_fn  = _LoggingCaptureFn(_raw_capture, scan_log)
         intrinsics  = CameraIntrinsics()
         print(f"scan_log.json : {os.path.abspath(scan_log)}")
+
+        # ── Map-anything (optionnel) ───────────────────────────────────────────
+        if args.mapanything:
+            ma_tmp_dir = os.path.join(args.output_dir, "mapanything_depths")
+            ma_client.start()
+            capture_fn = MapAnythingCaptureFnWrapper(capture_fn, ma_client, ma_tmp_dir)
+            print(f"[MapAnything] Actif — depths → {ma_tmp_dir}")
+            print(f"[MapAnything] sensor_range=60 (6m), TSDF désactivé")
 
         print(f"\nOutput dir : {os.path.abspath(args.output_dir)}")
         print(f"n_poses    : {params.n_poses_in_trajectory}")
@@ -596,6 +624,8 @@ def main():
         _auto_generate_3d(scan_log, args.output_dir)
 
     finally:
+        if ma_client is not None:
+            ma_client.stop()
         print("\nFermeture connexion SSH…")
         client.disconnect()
 

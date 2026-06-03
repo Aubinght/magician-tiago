@@ -81,6 +81,9 @@ from tiago_integration import (
     ScanLogCaptureProvider,
     compute_magician_trajectory_tiago,
 )
+from tiago_integration.mapanything_client import (
+    DEFAULT_MA_PYTHON, MapAnythingClient, MapAnythingCaptureFnWrapper,
+)
 
 
 # =============================================================================
@@ -333,6 +336,22 @@ def main():
             "(compatible avec p03_mapanything_scene.py --export-depths)."
         ),
     )
+    parser.add_argument(
+        "--no_interactive",
+        action="store_true",
+        help="Désactiver la confirmation manuelle avant chaque pose (mode autonome).",
+    )
+    parser.add_argument(
+        "--mapanything",
+        action="store_true",
+        help="Remplacer la depth Astra par map-anything RGB-only en temps réel. "
+             "Active automatiquement --no_tsdf et sensor_range=60 (6m).",
+    )
+    parser.add_argument(
+        "--mapanything_python",
+        default=DEFAULT_MA_PYTHON,
+        help=f"Chemin vers l'interpréteur Python de l'env mapanything (défaut : {DEFAULT_MA_PYTHON}).",
+    )
     args = parser.parse_args()
 
     # ── Paramètres ────────────────────────────────────────────────────────────
@@ -363,6 +382,11 @@ def main():
     if args.sensor_range is not None:
         params.sensor_range = args.sensor_range
     params.memory_dir_name     = "dry_run_memory"
+
+    if args.mapanything:
+        params.sensor_range = 60.0   # map-anything voit jusqu'à 6 m
+        args.no_tsdf        = True   # TSDF dégrade avec MA (cf. P03 conclusion)
+        # numGPU laissé tel quel : MAGICIAN garde le GPU, map-anything fait le swap CPU↔GPU à chaque frame
 
     if args.n_poses is not None:
         params.n_poses_in_trajectory = args.n_poses
@@ -480,6 +504,16 @@ def main():
 
     intrinsics = CameraIntrinsics()
 
+    # ── Map-anything (optionnel) ───────────────────────────────────────────────
+    ma_client = None
+    if args.mapanything:
+        ma_tmp_dir = os.path.join(args.output_dir, "mapanything_depths")
+        ma_client  = MapAnythingClient(server_python=args.mapanything_python)
+        ma_client.start()
+        capture_fn = MapAnythingCaptureFnWrapper(capture_fn, ma_client, ma_tmp_dir)
+        print(f"[MapAnything] Actif — depths → {ma_tmp_dir}")
+        print(f"[MapAnything] sensor_range=60 (6m), TSDF désactivé")
+
     print(f"\nScan log : {scan_log_path} ({len(_base_provider)} frames, loop=True)")
     print(f"Output dir : {os.path.abspath(args.output_dir)}")
     print(f"n_poses : {params.n_poses_in_trajectory}")
@@ -503,6 +537,7 @@ def main():
             capture_fn              = capture_fn,
             camera_intrinsics       = intrinsics,
             output_dir              = args.output_dir,
+            interactive             = not args.no_interactive,
             imagined_gaussians_dir  = args.imagined_gaussians_dir,
             replay_pose_sequence    = replay_pose_sequence,
         )
@@ -533,6 +568,9 @@ def main():
     with open(summary_path, 'w') as f:
         json.dump(summary, f, indent=2)
     print(f"\nRésumé sauvegardé : {summary_path}")
+
+    if ma_client is not None:
+        ma_client.stop()
 
 
 if __name__ == '__main__':
