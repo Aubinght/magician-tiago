@@ -756,10 +756,19 @@ def compute_magician_trajectory_tiago(
         }]
 
         beam_width = params.beam_width
+        _beam_log = []
         if not _skip_beam:
             for bs_i in range(params.beam_steps):
                 print(f"Beam search step {bs_i + 1}/{params.beam_steps}")
                 all_candidates = []
+                _bs_log = {
+                    'bs_i'                 : bs_i,
+                    'n_rejected_self'      : 0,
+                    'n_rejected_skipped'   : 0,
+                    'n_rejected_failed_nav': 0,
+                    'n_rejected_collision' : 0,
+                    'candidates'           : [],
+                }
 
                 for beam in beams:
                     neighbor_indices = camera.get_neighboring_poses(
@@ -778,11 +787,14 @@ def compute_magician_trajectory_tiago(
 
                     for row in valid_neighbors:
                         if torch.equal(row, beam['current_pose_idx']):
+                            _bs_log['n_rejected_self'] += 1
                             continue  # boundary clamping can produce self as neighbor
                         if _pose_key(row) in _skipped_poses:
+                            _bs_log['n_rejected_skipped'] += 1
                             continue
                         neighbor_pose, _ = camera.get_pose_from_idx(row)
                         if _base_key(tuple(neighbor_pose.cpu().numpy())) in _failed_base_keys:
+                            _bs_log['n_rejected_failed_nav'] += 1
                             continue
                         X_neighbor, V_neighbor, fov_neighbor = (
                             camera.get_camera_parameters_from_pose(neighbor_pose)
@@ -796,11 +808,13 @@ def compute_magician_trajectory_tiago(
                             if intersector is not None and line_segment_mesh_intersection(
                                 current_loc, target_loc, intersector
                             ):
+                                _bs_log['n_rejected_collision'] += 1
                                 continue
                         else:
                             if line_segment_intersects_point_cloud_region(
                                 filtered_X_world, X_current[0], X_neighbor[0],
                             ):
+                                _bs_log['n_rejected_collision'] += 1
                                 continue
 
                         rendering_candidate.append(fov_neighbor)
@@ -855,6 +869,31 @@ def compute_magician_trajectory_tiago(
                             new_novelty = current_novelty.clone()
                             new_novelty[visible_mask] = 1.0
 
+                            try:
+                                _cand_pose, _ = camera.get_pose_from_idx(pose_idx)
+                                _cand_pose_list = [round(v, 3) for v in _cand_pose.cpu().tolist()]
+                                try:
+                                    from tiago_commandes.magician_bridge import magician_goal_to_tiago as _m2t_bs
+                                    _cg = _m2t_bs(tuple(_cand_pose.cpu().numpy()))
+                                    _cand_ros = {
+                                        'x_m'      : round(_cg.x_ros, 3),
+                                        'y_m'      : round(_cg.y_ros, 3),
+                                        'theta_deg': round(math.degrees(_cg.theta_ros), 1),
+                                        'tilt_deg' : round(math.degrees(_cg.head_tilt_rad), 1),
+                                    }
+                                except Exception:
+                                    _cand_ros = None
+                            except Exception:
+                                _cand_pose_list = None
+                                _cand_ros = None
+                            _bs_log['candidates'].append({
+                                'pose_idx'            : pose_idx.cpu().tolist() if hasattr(pose_idx, 'cpu') else list(pose_idx),
+                                'pose_magician'       : _cand_pose_list,
+                                'pose_ros'            : _cand_ros,
+                                'coverage_gain'       : round(coverage_gain, 4),
+                                'total_coverage_gain' : round(beam['total_coverage_gain'] + coverage_gain, 4),
+                            })
+
                             all_candidates.append({
                                 'trajectory'          : beam['trajectory'] + [pose_idx],
                                 'novelty_values'      : new_novelty,
@@ -870,6 +909,7 @@ def compute_magician_trajectory_tiago(
                 all_candidates.sort(key=lambda x: x['total_coverage_gain'], reverse=True)
                 beams = all_candidates[:beam_width]
                 _last_beam_n_candidates = len(all_candidates)
+                _beam_log.append(_bs_log)
                 print(
                     f"Top {min(beam_width, len(all_candidates))} beams "
                     f"from {len(all_candidates)} candidates"
@@ -980,6 +1020,7 @@ def compute_magician_trajectory_tiago(
             chosen_score     = beams[0]['total_coverage_gain'] if beams else None,
             t_beam_s         = _t_beam_list[-1] if _t_beam_list else None,
         )
+        _decision['beam_detail'] = _beam_log
 
         # ── Navigation + capture ──────────────────────────────────────────────
         if bridge is not None:
