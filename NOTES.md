@@ -17,6 +17,7 @@
 | [6. Config scène + REPL + Décisions arch](#6-config-scène--repl--décisions-architecturales) | Référence |
 | [7. Index docs/](#7-index-docs) | Navigation |
 | [8. --mapanything temps réel](#8-intégration-map-anything-temps-réel----mapanything-2026-06-03) | ⚠️ Implémenté, limité RTX 2070 |
+| [9. UniDepth v2 ViT-S — test (2026-06-03)](#9-unidepth-v2-vit-s--test-2026-06-03) | ❌ Artefacts monoculaires au merge |
 
 ---
 
@@ -309,6 +310,37 @@ MAGICIAN seul occupe déjà ~6 GB. Quand map-anything essaie de charger son mod�
 - Serveur standalone : ✅ fonctionne (scale=0.933, 90.6% pixels valides, 278k/307k px)
 - Dry run avec `--mapanything` : ✅ se termine sans crash, fallback Astra sur chaque frame
 - Injection effective des depths MA dans MAGICIAN : ❌ OOM à chaque frame sur RTX 2070
+
+---
+
+## 9. UniDepth v2 ViT-S — test (2026-06-03)
+
+**Contexte :** après l'échec de `--mapanything` sur RTX 2070 (OOM), exploration d'un modèle de depth monoculaire métrique plus léger pour tourner en temps réel à côté de MAGICIAN.
+
+**Modèle :** `lpiccinelli/unidepth-v2-vits14` (HuggingFace) — DINOv2 ViT-S/14, ~200 MB VRAM, pure PyTorch standard.
+
+**Résultat test sur `snapshot_20260520_193047_rgb.jpg` :**
+- 240k pts/frame (vs ~90k Astra filtrée) ✅
+- Portée jusqu'à 7.4m ✅
+- 100% pixels couverts (monoculaire) ✅
+- **Problème : le modèle invente les pixels qu'il ne voit pas** — au merge inter-frames (TSDF ou concaténation), les zones occluses d'une frame apparaissent dans une autre frame avec une géométrie incohérente → artefacts ❌
+
+**Conclusion :** même problème fondamental que map-anything monoculaire (section pipelines_3d.md). La prédiction monoculaire ne peut pas savoir ce qui est réellement derrière un mur ou derrière un objet → bruit systématique au merge. Non adapté pour TSDF ou planification MAGICIAN.
+
+**Script réutilisable (Mac CPU et Linux GPU) :** `tools/test_unidepth.py`
+
+```bash
+# Installation (une seule fois par env)
+pip install "git+https://github.com/lpiccinelli-eth/UniDepth.git" --no-deps
+pip install einops timm huggingface-hub wandb
+
+# Lancer (GPU auto si CUDA dispo, sinon CPU)
+python tools/test_unidepth.py <image_rgb.jpg> --out_dir ~/Desktop/ply_compare/
+# Options : --depth_max 6.0 | --conf_percentile 80 | --cpu
+# Modèle mis en cache ~/.cache/huggingface/ (~350 MB, téléchargé automatiquement)
+```
+
+**VRAM estimée ViT-S :** ~200 MB → 6 (MAGICIAN) + 0.2 = 6.2 GB < 7.6 GB (RTX 2070) → tiendrait en VRAM, mais inutile vu le problème monoculaire.
 
 ---
 

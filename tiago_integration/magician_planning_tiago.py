@@ -353,11 +353,17 @@ def compute_magician_trajectory_tiago(
         R     = frame['R'].to(device)      # (1, 3, 3)
         T     = frame['T'].to(device)      # (1, 3)
 
-        # Artefact barre IR Orbbec Astra S — masque y=0–127 (résolution native H=480).
+        # Artefact barre IR Orbbec Astra S — invalide y=0–127 (résolution native H=480).
         # Couvre la barre principale (variable y≈50–127) et la bande top (y=0–14).
         # → analyse complète : docs/depth_bar_artifact.md
         if depth.shape[1] == 480:
+            depth[:, 0:128, :, :] = -1.0
             mask[:, 0:128, :, :] = False
+
+        # Clip à sensor_range : pixels au-delà de 3 m sont du bruit Astra → invalides.
+        far = depth > params.sensor_range
+        depth[far] = -1.0
+        mask[far]  = False
 
         tgt_h, tgt_w = params.image_height, params.image_width
         if depth.shape[1] != tgt_h or depth.shape[2] != tgt_w:
