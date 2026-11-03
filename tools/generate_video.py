@@ -3,7 +3,7 @@
 generate_video.py — Génère une vidéo 360° orbite à partir du scan PLY.
 
 Usage:
-    python3 tools/generate_video.py output_scan/13_05_20h40/
+    python tools/generate_video.py output_scan/13_05_20h40/
 
 Modes :
     --mode pointcloud  (défaut) rend le nuage hires_v01cm — couleurs exactes, très net

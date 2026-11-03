@@ -20,7 +20,7 @@ Touches :
   [Q]             quitter
 
 Usage :
-    python3 tools/build_viewer.py \
+    python tools/build_viewer.py \
         Results_frames_magician/20/05_18h33/
 """
 

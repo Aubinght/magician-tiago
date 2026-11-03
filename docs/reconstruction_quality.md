@@ -19,10 +19,10 @@ Comparaisons effectuées sur le scan `Results_frames_magician/20/05_18h33/` (86 
 
 **Commande de référence :**
 ```bash
-python3 tools/refusion_hires.py output_dir/scan_log.json \
+python tools/refusion_hires.py output_dir/scan_log.json \
   --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view
 
-python3 tools/make_mesh_from_scan.py \
+python tools/make_mesh_from_scan.py \
   output_dir/scan_final_hires_v01cm_dmax30dm_norows0-128.ply \
   --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view \
   --output output_dir/scan_final_hires_v01cm_dmax30dm_norows0-128_q035_mesh.ply

@@ -17,7 +17,7 @@ Mapping scan_log → frame (path_analysis.md) :
   scan_log[85]   = frame 91 (manuel, exclu ici)
 
 Usage :
-    python3 tools/visualize_run.py \\
+    python tools/visualize_run.py \\
         Results_frames_magician/20/05_18h33/
 """
 

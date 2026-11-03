@@ -7,7 +7,7 @@ une intégration TSDF à voxel plus fin (défaut 2 cm au lieu de 4 cm d'origine)
 Produit un nuage de points et un mesh Poisson sans toucher aux résultats existants.
 
 Usage:
-    python3 tools/refusion_hires.py \\
+    python tools/refusion_hires.py \\
         output_scan/13_05_20h40/scan_log.json
 
 Options:

@@ -6,7 +6,7 @@ Charge scan_log.json, accumule le nuage frame par frame et dessine la trajectoir
 bleu→rouge pendant que la caméra orbite.
 
 Usage:
-    python3 tools/generate_video_build.py \
+    python tools/generate_video_build.py \
         Results_frames_magician/20/05_18h33/
 
 Options :

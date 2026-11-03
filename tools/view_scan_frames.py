@@ -20,7 +20,7 @@ Annotations :
   [w]                   sauvegarder les annotations dans view_annotations.json
 
 Usage:
-    python3 tools/view_scan_frames.py \\
+    python tools/view_scan_frames.py \\
         Results_frames_magician/20/05_18h33/scan_log.json
 
 Options:

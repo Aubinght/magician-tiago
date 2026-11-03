@@ -7,7 +7,7 @@ Open3D superposés au nuage observé réel.
 
 Usage (Mac — cpu uniquement)
 -----
-    python3 tools/visualize_imagined_gaussians.py \\
+    python tools/visualize_imagined_gaussians.py \\
         --frames_dir Results_frames_magician/20/05_18h33 \\
         [--n_frames 90]          # nb max de frames à rejouer (défaut: toutes)
         [--skip_ply_overlay]     # ne pas superposer le PLY du run

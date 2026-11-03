@@ -31,3 +31,13 @@ Results_frames_magician/**/mast3r_chunk_cache/
 # Vidéos et fichiers binaires lourds
 output_scan/**/*.mp4
 output_raw/**/*.mp4
+
+# Run outputs and raw data (kept out of the public repository; the logs of the 2026 runs are in runs/)
+/Results_frames_magician/
+/output_*/
+/captured_data/
+*.ply
+*.pt
+*.npy
+*.npz
+.DS_Store

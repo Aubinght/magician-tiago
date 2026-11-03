@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MAGICIAN on TIAGo</title>
+  <meta name="description" content="Active 3D reconstruction of a real room with a PAL TIAGo robot driven by the MAGICIAN planner. Student project, École des Ponts, 2026.">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Noto+Sans:400,600,700|Castoro&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.4/css/bulma.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <style>
+    body { font-family: "Noto Sans", sans-serif; color: #363636; }
+    .publication-title, h2.title, h3.title { font-family: "Castoro", Georgia, serif; }
+    .publication-title { font-size: 2.6rem; line-height: 1.15; }
+    .publication-authors { font-size: 1.15rem; margin-top: 0.8rem; }
+    .publication-authors a { color: #363636; }
+    .publication-authors a:hover { color: #3273dc; }
+    .affiliation { color: #6b6b6b; margin-top: 0.6rem; }
+    .link-block { margin-top: 1.4rem; }
+    .link-block .button { margin: 0.25rem; border-radius: 999px; }
+    .hero.is-light { background: #f7f7f7; }
+    .teaser { margin-top: 1.5rem; }
+    .teaser img, .teaser video { width: 100%; border-radius: 8px; }
+    .teaser .caption { color: #6b6b6b; font-size: 0.95rem; margin-top: 0.5rem; }
+    section.section { padding-top: 2.5rem; padding-bottom: 2.5rem; }
+    .content p, .content li { font-size: 1.05rem; line-height: 1.65; }
+    .content figure { margin: 1.5rem 0; }
+    .content figure img { border-radius: 6px; }
+    .content figcaption { color: #6b6b6b; font-size: 0.95rem; margin-top: 0.4rem; }
+    .stats { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1.5rem 0; }
+    .stat { flex: 1 1 160px; background: #f7f7f7; border-radius: 8px; padding: 1rem 1.2rem; }
+    .stat .n { font-family: "Castoro", Georgia, serif; font-size: 2rem; line-height: 1.1; display: block; }
+    .stat .l { color: #6b6b6b; font-size: 0.9rem; display: block; margin-top: 0.3rem; }
+    table.sim-real td, table.sim-real th { vertical-align: top; }
+    .two-up { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    @media (max-width: 640px) { .two-up { grid-template-columns: 1fr; } .publication-title { font-size: 2rem; } }
+    pre.bibtex { background: #f7f7f7; border-radius: 8px; padding: 1rem; font-size: 0.9rem; overflow-x: auto; }
+    footer.footer { background: #f7f7f7; font-size: 0.9rem; color: #6b6b6b; }
+  </style>
+</head>
+<body>
+
+<section class="hero is-light">
+  <div class="hero-body">
+    <div class="container is-max-desktop has-text-centered">
+      <h1 class="title publication-title">MAGICIAN on TIAGo<br><span style="font-size:1.6rem;font-weight:400">Active 3D reconstruction of a real room with a mobile robot</span></h1>
+      <div class="publication-authors">
+        <a href="https://github.com/Aubinght">Aubin Gouhot</a>,
+        <span>Antoine Salomon</span>,
+        <span>Faustine Delorme</span>,
+        <span>Juan Carlos Prieto Calderon</span>
+      </div>
+      <div class="affiliation">
+        École nationale des ponts et chaussées · IMAGINE lab · Supervised by <a href="https://vincentlepetit.github.io/">Vincent Lepetit</a><br>
+        Student project, February to June 2026
+      </div>
+      <div class="link-block">
+        <a class="button is-dark" href="https://github.com/Aubinght/magician-tiago"><span class="icon"><i class="fab fa-github"></i></span><span>Code</span></a>
+        <a class="button is-dark" href="poster-magician-tiago.pdf"><span class="icon"><i class="fas fa-file-pdf"></i></span><span>Poster</span></a>
+        <a class="button is-light" href="https://arxiv.org/abs/2603.22650"><span class="icon"><i class="fas fa-file-lines"></i></span><span>MAGICIAN paper</span></a>
+        <a class="button is-light" href="https://shiyao-li.github.io/magician/"><span class="icon"><i class="fas fa-globe"></i></span><span>MAGICIAN project page</span></a>
+      </div>
+
+      <div class="teaser">
+        <!-- Video of the run: drop the MP4 in docs/assets/video/ and replace the image below with
+             <video autoplay controls muted loop playsinline poster="images/tiago-in-room.jpg">
+               <source src="assets/video/tiago-run.mp4" type="video/mp4">
+             </video> -->
+        <img src="images/tiago-in-room.jpg" alt="The TIAGo robot in the classroom used for the reconstruction">
+        <div class="caption">TIAGo in the classroom of the École des Ponts that it reconstructed in 3D.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="overview">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">Can a planner trained in simulation drive a real robot?</h2>
+    <p><a href="https://arxiv.org/abs/2603.22650">MAGICIAN</a> (Shiyao Li, Antoine Guédon, Shizhe Chen, Vincent Lepetit, CVPR 2026) chooses where a camera should go next to reconstruct a scene in 3D. It imagines the parts of the scene it has not seen yet as 3D Gaussians, scores each candidate view by rendering them, and plans several steps ahead with a beam search. The paper validates it in simulation, with a virtual camera, perfect depth and exact poses.</p>
+    <p>Our goal was to run it on a real <a href="https://pal-robotics.com/robot/tiago/">PAL TIAGo</a> robot and reconstruct a real classroom. Everything between the planner and the robot had to be built: the bridge with ROS, the conversion of poses, the fusion of real depth frames, and the handling of a sensor that does not behave like a simulated one.</p>
+    <figure>
+      <img src="images/pipeline-magician.jpg" alt="MAGICIAN pipeline">
+      <figcaption>The MAGICIAN pipeline, figure 2 of the paper.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="sim-real" style="background:#fafafa">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">From simulation to a real robot</h2>
+    <table class="table is-fullwidth sim-real">
+      <thead><tr><th>In simulation</th><th>On TIAGo</th></tr></thead>
+      <tbody>
+        <tr><td>Virtual camera, exact pose</td><td>Mobile base and tilting head, pose from odometry and RTAB-Map, with drift</td></tr>
+        <tr><td>Perfect synthetic depth</td><td>Orbbec Astra S RGB-D sensor, depth usable from 0.3 to 3.0 m, with artifacts</td></tr>
+        <tr><td>Every chosen view is reachable</td><td>Obstacles, unreachable poses, navigation that stops halfway</td></tr>
+        <tr><td>Reconstruction from a known mesh</td><td>Incremental fusion of real frames, no ground truth</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section" id="built">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">What we built</h2>
+    <h3 class="title is-5">A bridge between MAGICIAN and ROS</h3>
+    <p>The planner runs on a laptop with a GPU. The robot is driven over SSH with small Python scripts executed in its ROS environment: move the base, tilt the head, take an RGB-D frame and read the camera pose. MAGICIAN and ROS use different axes and scales, so each camera pose chosen by the planner is converted into base and head commands: axes swapped, scale factor, inverted sign on the head tilt, camera offset applied after the rotation.</p>
+
+    <h3 class="title is-5">The planning loop on real frames</h3>
+    <p>MAGICIAN's loop was rewritten so that each step navigates, captures, integrates the frame and feeds it back to the planner. Each RGB-D frame is turned into a point cloud and fused in a TSDF volume with Open3D (1 cm voxels), using the poses given by RTAB-Map. A dry run mode replays a recorded scan without the robot.</p>
+
+    <h3 class="title is-5">A sensor artifact</h3>
+    <p>The Astra S produces a horizontal band of false, flat depth in the top rows of the depth image, at a position that changes from one frame to the next. In 3D it shows up as a ghost wall. We found it after the first long run, annotated the frames by hand, and now mask these rows and cap the depth at 3 m before fusion.</p>
+    <div class="two-up">
+      <figure><img src="images/artifact-rgb.jpg" alt="RGB frame"><figcaption>The RGB frame.</figcaption></figure>
+      <figure><img src="images/artifact-depth.png" alt="Depth frame with the band"><figcaption>The depth frame, with the band of false depth outlined.</figcaption></figure>
+    </div>
+    <figure>
+      <img src="images/ghost-plane.gif" alt="Ghost plane in the reconstruction">
+      <figcaption>The band seen in 3D: a ghost plane in front of the real wall.</figcaption>
+    </figure>
+
+    <h3 class="title is-5">Registration</h3>
+    <p>We tried colored ICP to refine the poses between frames. On two test pairs it moved the frames by about 14 cm when the robot had moved 5 cm, with few correspondences, so it was not reliable. We kept the SLAM poses.</p>
+  </div>
+</section>
+
+<section class="section" id="results" style="background:#fafafa">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">Results</h2>
+    <p>The reference run (20 May 2026) lasted 64 minutes. TIAGo chained 86 viewpoints chosen by MAGICIAN with no human intervention and went around the room.</p>
+    <div class="stats">
+      <div class="stat"><span class="n">64 min</span><span class="l">one run</span></div>
+      <div class="stat"><span class="n">86</span><span class="l">viewpoints chosen by MAGICIAN</span></div>
+      <div class="stat"><span class="n">1.67 M</span><span class="l">points, TSDF fusion (1 cm voxels)</span></div>
+      <div class="stat"><span class="n">3.98 M</span><span class="l">points, MASt3R after the run</span></div>
+    </div>
+    <div class="two-up">
+      <figure><img src="images/final-view-1.png" alt="Reconstructed room, view 1"><figcaption>The reconstructed room, with the trajectory of the robot.</figcaption></figure>
+      <figure><img src="images/final-view-2.png" alt="Reconstructed room, view 2"><figcaption>Another view of the same reconstruction.</figcaption></figure>
+    </div>
+    <p>Two sources of error remain: the noise of the depth sensor, and the pose drift over a long run, which doubles some walls. After the run we tried three things to go further, all after acquisition rather than in the planning loop: <a href="https://github.com/naver/mast3r">MASt3R</a> on the 86 images gives consistent poses and a denser cloud; <a href="https://github.com/facebookresearch/map-anything">MapAnything</a> gives RGB-only depth with far fewer holes, but needs more GPU memory than we had next to MAGICIAN; UniDepth v2 is lighter but too noisy once the frames are merged.</p>
+    <p>The logs of the real acquisitions (13 May, 19 May, 20 May and 3 June 2026) are in the <a href="https://github.com/Aubinght/magician-tiago/tree/main/runs">repository</a>, and the <a href="poster-magician-tiago.pdf">poster</a> presented on 27 May 2026 summarises the project.</p>
+  </div>
+</section>
+
+<section class="section" id="team">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">Team and credits</h2>
+    <p>Aubin Gouhot, Antoine Salomon, Faustine Delorme and Juan Carlos Prieto Calderon, students at the École des Ponts, supervised by Vincent Lepetit (IMAGINE lab).</p>
+    <p>MAGICIAN and its code are the work of Shiyao Li and co-authors. Thanks to Shiyao Li for walking us through the code, and to Vincent Lepetit for supervising the project.</p>
+    <h3 class="title is-5" id="bibtex">BibTeX of the paper</h3>
+<pre class="bibtex">@inproceedings{li2026magician,
+  author = "Shiyao Li and Antoine Guédon and Shizhe Chen and Vincent Lepetit",
+  title = {{MAGICIAN: Efficient Long-Term Planning with Imagined Gaussians for Active Mapping}},
+  booktitle = {{Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)}},
+  year = 2026
+}</pre>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container is-max-desktop has-text-centered">
+    <p>Aubin Gouhot · <a href="https://www.linkedin.com/in/aubingouhot">LinkedIn</a> · <a href="https://github.com/Aubinght">GitHub</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

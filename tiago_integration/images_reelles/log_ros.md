@@ -9,7 +9,7 @@ Connecting to 10.68.0.1...
        ^^^^^^^^^^^^^^^^
   File "~/TIAGo/tiago_controller/client.py", line 18, in connect
     self.client.connect(self.hostname, username=self.username, password=self.password, timeout=10)
-  File "~/miniforge3/lib/python3.12/site-packages/paramiko/client.py", line 384, in connect
+  File "python/site-packages/paramiko/client.py", line 384, in connect
     sock.connect(addr)
 KeyboardInterrupt
  conda activate base
@@ -147,7 +147,7 @@ Connecting to 10.68.0.1...
        ^^^^^^^^^^^^^^^^
   File "~/TIAGo/tiago_controller/client.py", line 18, in connect
     self.client.connect(self.hostname, username=self.username, password=self.password, timeout=10)
-  File "~/miniforge3/lib/python3.12/site-packages/paramiko/client.py", line 384, in connect
+  File "python/site-packages/paramiko/client.py", line 384, in connect
     sock.connect(addr)
 KeyboardInterrupt
 
@@ -221,7 +221,7 @@ which python3
 python3 -c "import rclpy; print(rclpy.__file__)"
 
 ls: /opt/ros: No such file or directory
-python3
+python
 Traceback (most recent call last):
   File "<string>", line 1, in <module>
 ModuleNotFoundError: No module named 'rclpy'

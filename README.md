@@ -1,81 +1,74 @@
-<div align="center">
-<h1>MAGICIAN: Efficient Long-Term Planning with Imagined Gaussians for Active Mapping</h1>
+# MAGICIAN on TIAGo: active 3D reconstruction of a real room with a mobile robot
 
-[Shiyao Li](https://shiyao-li.github.io/), [Antoine Guédon](https://anttwo.github.io/), [Shizhe Chen](https://cshizhe.github.io/), [Vincent Lepetit](https://vincentlepetit.github.io/)
+Can an active mapping planner that was only tested in simulation drive a real robot and reconstruct a real room?
 
-<a href="https://arxiv.org/abs/2603.22650" style="margin-right: 10px;">
-  <img src="https://img.shields.io/badge/arXiv-Paper-b31b1b?logo=arxiv&logoColor=white" alt="arXiv Paper">
-</a>
-<a href="https://shiyao-li.github.io/magician/"><img src="https://img.shields.io/badge/Project_Page-green" alt="Project Page"></a>
+Student project, École nationale des ponts et chaussées, February to June 2026, supervised by Vincent Lepetit (IMAGINE lab).
+Team: Aubin Gouhot, Antoine Salomon, Faustine Delorme, Juan Carlos Prieto Calderon.
 
-<br>
-<img src="assets/image.png" alt="Teaser" width="100%">
+**[Project page](https://aubinght.github.io/magician-tiago/)** · **[Code guide](CODE.md)** · **[Poster (PDF)](docs/poster-magician-tiago.pdf)**
 
-</div>
+![TIAGo in the room](docs/images/tiago-in-room.jpg)
 
-## Getting Started
+## The idea
 
-### 1. Clone the Repository
+[MAGICIAN](https://arxiv.org/abs/2603.22650) (Shiyao Li, Antoine Guédon, Shizhe Chen, Vincent Lepetit, CVPR 2026) chooses where a camera should go next to reconstruct a scene in 3D.
+It imagines the parts of the scene it has not seen yet as 3D Gaussians, scores each candidate view by rendering them, and plans several steps ahead with a beam search.
+The paper validates it in simulation, with a virtual camera, perfect depth and exact poses.
 
-```bash
-git clone --recursive git@github.com:shiyao-li/MAGICIAN.git
-cd MAGICIAN
-```
+Our goal was to run it on a real [PAL TIAGo](https://pal-robotics.com/robot/tiago/) robot and reconstruct a real classroom at the École des Ponts.
 
-### 2. Environment Setup
+![MAGICIAN pipeline, figure 2 of the paper](docs/images/pipeline-magician.jpg)
 
-```bash
-conda env create -f environment.yml
-conda activate magician
-cd RaDe-GS
-pip install -r requirements.txt
-pip install submodules/diff-gaussian-rasterization --no-build-isolation
-pip install submodules/warp-patch-ncc --no-build-isolation
-pip install submodules/simple-knn/ --no-build-isolation
-pip install git+https://github.com/rahul-goel/fused-ssim/ --no-build-isolation
+*Figure 2 of the MAGICIAN paper.*
 
-# tetra-nerf for Marching Tetrahedra
-conda install conda-forge::cgal
-pip install submodules/tetra_triangulation/ --no-build-isolation
-```
+## What changes on a real robot
 
-### 3. Dataset
+| In simulation | On TIAGo |
+|---|---|
+| Virtual camera, exact pose | Mobile base and tilting head, pose from odometry and RTAB-Map, with drift |
+| Perfect synthetic depth | Orbbec Astra S RGB-D sensor, depth usable from 0.3 to 3.0 m, with artifacts |
+| Every chosen view is reachable | Obstacles, unreachable poses, navigation that stops halfway |
+| Reconstruction from a known mesh | Incremental fusion of real frames, no ground truth |
 
-Download the dataset [here](https://huggingface.co/datasets/sli016/Macarons-plus-plus/tree/main) and place it under a `data/` folder in the project root.
+## What we built
 
-### 4. Pretrained Weights
+- **A bridge between MAGICIAN and ROS.** The planner runs on a laptop with a GPU. The robot is driven over SSH with small Python scripts executed in its ROS environment: move the base, tilt the head, take an RGB-D frame and read the camera pose.
+- **Frame conventions.** MAGICIAN and ROS use different axes and scales. Camera poses chosen by the planner are converted into base and head commands: axes swapped, scale factor, inverted sign on the head tilt, camera offset applied after the rotation.
+- **Reconstruction pipeline.** Each RGB-D frame is turned into a point cloud and fused in a TSDF volume with Open3D (1 cm voxels), using the poses given by RTAB-Map.
+- **The planning loop on real frames.** MAGICIAN's loop was rewritten so that each step navigates, captures, integrates the frame and feeds it back to the planner. A dry run mode replays a recorded scan without the robot.
+- **Sensor artifact.** The Astra S produces a horizontal band of false, flat depth in the top rows of the depth image, at a position that changes from one frame to the next. In 3D it shows up as a ghost wall. We found it after the first long run, annotated the frames by hand, and now mask these rows and cap the depth at 3 m before fusion.
 
-Download the pretrained model weights from [Google Drive](https://drive.google.com/drive/folders/1wyc9_QFmcxOz4oerE8kCQ3I8LO5zioZL) and place them under a `weights/` folder in the project root.
+![RGB frame](docs/images/artifact-rgb.jpg) ![Depth frame with the band](docs/images/artifact-depth.png)
 
-### 5. Run
+![Ghost plane in the reconstruction](docs/images/ghost-plane.gif)
 
-```bash
-python test_magician_planning.py
-```
+- **Registration.** We tried colored ICP to refine the poses between frames. On two test pairs it moved the frames by about 14 cm when the robot had moved 5 cm, with few correspondences, so it was not reliable. We kept the SLAM poses.
 
-### 6. Configuration
+## Result
 
-Key parameters are in `configs/test/test_in_default_scenes_config.json`:
+The reference run (20 May 2026) lasted 64 minutes. TIAGo chained 86 viewpoints chosen by MAGICIAN with no human intervention and went around the room.
+The TSDF reconstruction, recomputed after the run with the band mask, has 1,666,491 points (1 cm voxels, 3 m range).
 
-| Parameter | Description |
-|-----------|-------------|
-| `beam_width` | Beam search: number of candidates kept at each step |
-| `beam_steps` | Beam search: lookahead depth (number of steps) |
-| `lmdb_dir_name` | Name of the output LMDB directory under `results/scene_exploration/` |
+![Reconstructed room, view 1](docs/images/final-view-1.png)
+![Reconstructed room, view 2](docs/images/final-view-2.png)
 
-### 7. Evaluate Metrics
+Two sources of error remain: the noise of the depth sensor, and the pose drift over a long run, which doubles some walls.
 
-```bash
-python evaluation_lmdb.py
-```
+After the run we tried three things to go further, all after acquisition rather than in the planning loop:
 
-The LMDB file (specified by `lmdb_dir_name`) stores the following data for each trajectory:
+- [MASt3R](https://github.com/naver/mast3r) on the 86 images (100 pairs, 15 of them loop closures, limited by the GPU) gives consistent poses and a denser cloud, 3.98 million points at 1 cm.
+- [MapAnything](https://github.com/facebookresearch/map-anything) for RGB-only depth: about 90 % of valid pixels instead of half, but it needs about 12 GB of GPU memory next to MAGICIAN, and we had 7.6 GB.
+- UniDepth v2: lighter, but too noisy once the frames are merged.
 
-- **Coverage update history**: how coverage evolves step by step
-- **Camera poses**: the full history of visited camera positions
-- **Final point cloud**: the reconstructed point cloud at the end of the trajectory
+The logs of the real acquisitions (13 May, 19 May, 20 May and 3 June 2026) are in [`runs/`](runs/). The code, how it is organised and how to run it are described in [`CODE.md`](CODE.md).
 
-## Citation
+## What I did
+
+I worked on the TIAGo simulation set up at the start, the communication between the robot and the model, the frame conventions, the full reconstruction chain from RGB-D frames to the TSDF volume, the planning loop on real frames, the sensor artifact and the post-processing experiments. I also maintained this repository.
+
+## Credits
+
+MAGICIAN and its code are the work of Shiyao Li and co-authors. Thanks to Shiyao Li for walking us through the code, and to Vincent Lepetit for supervising the project.
 
 ```bibtex
 @inproceedings{li2026magician,
@@ -85,3 +78,5 @@ The LMDB file (specified by `lmdb_dir_name`) stores the following data for each 
   year = 2026
 }
 ```
+
+Contact: Aubin Gouhot, aubin.gouhot@gmail.com

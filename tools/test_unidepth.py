@@ -4,7 +4,7 @@ Test UniDepth v2 ViT-S sur une ou plusieurs frames RGB.
 Génère un PLY dans --out_dir pour comparer avec les PLY Astra existants.
 
 Usage (Mac CPU) :
-    python3 tools/test_unidepth.py \
+    python tools/test_unidepth.py \
         captured_data/snapshot_20260520_193047_rgb.jpg \
         --out_dir ~/Desktop/ply_compare/
 

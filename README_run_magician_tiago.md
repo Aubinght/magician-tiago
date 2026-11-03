@@ -162,22 +162,22 @@ Pour relancer manuellement le post-traitement :
 
 ```bash
 # Re-fusion avec filtrage des frames inclinées (recommandé)
-python3 tools/refusion_hires.py \
+python tools/refusion_hires.py \
     output_real/scan_log.json \
     --voxel 0.02 --depth-max 3.0 --max-tilt-deg 10 --no-mesh --no-view
 
 # Re-fusion haute densité (1 cm — ×5 points, ×4 temps)
-python3 tools/refusion_hires.py \
+python tools/refusion_hires.py \
     output_real/scan_log.json \
     --voxel 0.01 --depth-max 3.0 --no-mesh --no-view
 
 # Limiter à une portion du scan (ex. frames 0–49)
-python3 tools/refusion_hires.py \
+python tools/refusion_hires.py \
     output_real/scan_log.json \
     --voxel 0.02 --max-frames 49 --no-mesh --no-view
 
 # Générer le mesh depuis un PLY existant (sans écraser les précédents)
-python3 tools/make_mesh_from_scan.py \
+python tools/make_mesh_from_scan.py \
     output_real/scan_final_hires_v02cm_dmax30dm.ply \
     --depth 7 --density-quantile 0.25 --no-view \
     --output output_real/scan_final_hires_v02cm_dmax30dm_q025_mesh.ply
@@ -193,11 +193,11 @@ Paramètres optimaux identifiés sur scan réel TIAGo (pièce ~8×6m, Orbbec Ast
 
 ```bash
 # Nuage optimal
-python3 tools/refusion_hires.py output_dir/scan_log.json \
+python tools/refusion_hires.py output_dir/scan_log.json \
     --voxel 0.01 --depth-max 3.0 --mask-rows 0 128 --no-mesh --no-view
 
 # Mesh optimal
-python3 tools/make_mesh_from_scan.py \
+python tools/make_mesh_from_scan.py \
     output_dir/scan_final_hires_v01cm_dmax30dm_norows0-128.ply \
     --depth 7 --density-quantile 0.35 --std-ratio 1.5 --no-view \
     --output output_dir/scan_final_hires_v01cm_dmax30dm_norows0-128_q035_mesh.ply

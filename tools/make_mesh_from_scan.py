@@ -10,7 +10,7 @@ Usage:
     python tools/make_mesh_from_scan.py output_scan/13_05_20h40/scan_final.ply
 
 Dépendances: open3d (env miniforge3 de base)
-    python3 tools/make_mesh_from_scan.py ...
+    python tools/make_mesh_from_scan.py ...
 """
 
 import sys

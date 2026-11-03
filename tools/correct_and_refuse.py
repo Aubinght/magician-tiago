@@ -14,7 +14,7 @@ Résultats sauvegardés dans le même dossier que scan_log.json, sans écraser l
   - scan_final_corrected_v02cm_mesh.ply
 
 Usage:
-    python3 tools/correct_and_refuse.py \
+    python tools/correct_and_refuse.py \
     output_scan/13_05_20h40/scan_log.json \
     --no-view
 
