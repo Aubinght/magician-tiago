@@ -16,6 +16,7 @@ Most of our notes, docs and code comments are in French: the project was done at
 | `runs/` | Logs of the real acquisitions, without the images and point clouds | ours |
 | `NOTES.md` | Project notebook: state of each link of the chain, calibrated constants, commands, open problems | ours |
 | `README_run_magician_tiago.md` | Checklist before a run in a new room | ours |
+| `archive/` | Early TSDF and ICP experiments, a TF probe script and working notes, kept for the record | ours |
 
 ## Setup
 
