@@ -5,7 +5,7 @@ Can an active mapping planner that was only tested in simulation drive a real ro
 Student project, École nationale des ponts et chaussées, February to June 2026, supervised by Vincent Lepetit (IMAGINE lab).
 Team: Aubin Gouhot, Antoine Salomon, Faustine Delorme, Juan Carlos Prieto Calderon.
 
-**[Project page](https://aubinght.github.io/magician-tiago/)** · **[Code guide](CODE.md)** · **[Poster (PDF)](docs/poster-magician-tiago.pdf)**
+**[Project page](https://aubinght.github.io/magician-tiago/)** · **[Code guide](CODE.md)** · **[Poster (PDF)](docs/poster-magician-tiago.pdf)** · **[Slides (PDF, French)](docs/slides-magician-tiago-fr.pdf)**
 
 ![TIAGo in the room](docs/images/tiago-in-room.jpg)
 
@@ -15,7 +15,7 @@ Team: Aubin Gouhot, Antoine Salomon, Faustine Delorme, Juan Carlos Prieto Calder
 It imagines the parts of the scene it has not seen yet as 3D Gaussians, scores each candidate view by rendering them, and plans several steps ahead with a beam search.
 The paper validates it in simulation, with a virtual camera, perfect depth and exact poses.
 
-Our goal was to run it on a real [PAL TIAGo](https://pal-robotics.com/robot/tiago/) robot and reconstruct a real classroom at the École des Ponts.
+Our goal was to run it on a real [PAL TIAGo](https://pal-robotics.com/robot/tiago/) robot and reconstruct a real classroom at the École nationale des ponts et chaussées.
 
 ![MAGICIAN pipeline, figure 2 of the paper](docs/images/pipeline-magician.jpg)
 
@@ -65,6 +65,8 @@ The logs of the real acquisitions (13 May, 19 May, 20 May and 3 June 2026) are i
 ## What I did
 
 I worked on the TIAGo simulation set up at the start, the communication between the robot and the model, the frame conventions, the full reconstruction chain from RGB-D frames to the TSDF volume, the planning loop on real frames, the sensor artifact and the post-processing experiments. I also maintained this repository.
+
+The TIAGo simulation is not in this repository. It was lost with the Linux partition of the lab machine before MAGICIAN was first run in it, and we did not rebuild it. See the "Simulation" section of [`CODE.md`](CODE.md).
 
 ## Credits
 

@@ -24,6 +24,10 @@ Most of our notes, docs and code comments are in French: the project was done at
 2. Our Linux GPU setup (tested on an RTX 2070 with 7.6 GB) is in `docs/linux_gpu_setup.md` and `tiago_integration/README.md`.
 3. The robot side (SSH access, calibration of the bridge) is in `tiago_commandes/README.md`.
 
+## Simulation
+
+There is no simulation in this repository. In parallel with the first tests on the real robot, we set up a TIAGo simulation on a Linux machine lent by our supervisor: first an open-source version (a generic TIAGo with a round base, different from ours), then the official robot image (ISO disk) that PAL Robotics gave us on request, which matches our robot. It ran, and we could drive the simulated TIAGo with the same Python scripts as the real one. The partition was erased when the machine was shut down to be moved, with MAGICIAN already set up in it but not yet run, and we chose to spend the remaining time on the real robot. To rebuild it, ask PAL Robotics for the TIAGo image.
+
 ## Running
 
 **Without the robot.** The dry run in `tiago_integration/README.md` replays a recorded scan through the full loop, with a fake navigation bridge:

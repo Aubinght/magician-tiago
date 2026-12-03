@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MAGICIAN on TIAGo</title>
-  <meta name="description" content="Active 3D reconstruction of a real room with a PAL TIAGo robot driven by the MAGICIAN planner. Student project, École des Ponts, 2026.">
+  <meta name="description" content="Active 3D reconstruction of a real room with a PAL TIAGo robot driven by the MAGICIAN planner. Student project, École nationale des ponts et chaussées, 2026.">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=League+Spartan:wght@400;500;600;700;800&family=Outfit:wght@300;400;500&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
   <style>
@@ -48,7 +48,7 @@
       -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
               mask-image: linear-gradient(to bottom, #000 70%, transparent);
     }
-    .kicker { font-size: 15px; color: var(--soft); letter-spacing: 0.4em; }
+    .kicker { font-size: clamp(22px, 3.2vw, 32px); font-weight: 700; color: var(--soft); letter-spacing: 0.22em; }
     .title-tiago { font-family: 'League Spartan', sans-serif; font-weight: 700; text-transform: uppercase; font-size: clamp(64px, 13vw, 132px); line-height: 0.95; letter-spacing: 0.1em; margin: 14px 0 26px; }
     .question { font-size: clamp(18px, 2.2vw, 21px); color: #4a4744; max-width: 640px; margin: 0 auto 40px; line-height: 1.55; }
     .authors { font-size: 17px; font-weight: 400; }
@@ -103,10 +103,17 @@
     footer { margin-top: 130px; padding: 40px 0 50px; border-top: 1px solid var(--rule); text-align: center; color: var(--soft); font-size: 15px; }
     footer .caps { font-size: 12.5px; color: var(--faint); margin-bottom: 12px; }
     footer a { margin: 0 12px; color: var(--soft); }
+    .timeline { display: grid; grid-template-columns: repeat(5, 1fr); margin: 44px 0 40px; border-top: 2px solid var(--rule); }
+    .step { position: relative; padding: 26px 18px 0 0; }
+    .step::before { content: ''; position: absolute; top: -8px; left: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--teal); }
+    .step .when { font-family: 'League Spartan', sans-serif; text-transform: uppercase; letter-spacing: 0.1em; font-size: 13px; color: var(--teal); }
+    .step h3 { margin: 6px 0 10px; }
+    .step p { margin: 0; color: var(--soft); font-size: 15.5px; line-height: 1.55; }
     @media (max-width: 760px) {
       header.hero { padding-top: 70px; }
       .hero-videos, .pair, .notes { grid-template-columns: 1fr; }
       .stats { grid-template-columns: 1fr 1fr; gap: 30px 0; }
+      .timeline { grid-template-columns: 1fr; gap: 30px; }
       .stat:nth-child(3) { border-left: none; }
       section { padding-top: 80px; }
       .chapters .wrap { flex-wrap: wrap; white-space: normal; }
@@ -137,7 +144,7 @@
     <p class="question">Can an active mapping planner designed for simulation guide a real robot through an autonomous 3D reconstruction?</p>
     <div class="authors">
       <span><a href="https://www.linkedin.com/in/aubingouhot">Aubin Gouhot</a><sup>1</sup></span>
-      <span>Antoine Salomon<sup>1</sup></span>
+      <span><a href="https://github.com/AntoineSal">Antoine Salomon</a><sup>1</sup></span>
       <span>Faustine Delorme<sup>1</sup></span>
       <span>Juan Carlos Prieto Calderon<sup>1</sup></span>
     </div>
@@ -145,6 +152,7 @@
     <div class="buttons">
       <a class="btn" href="https://github.com/Aubinght/magician-tiago"><i class="fab fa-github"></i>Code</a>
       <a class="btn" href="poster-magician-tiago.pdf"><i class="fas fa-file-pdf"></i>Poster</a>
+      <a class="btn" href="slides-magician-tiago-fr.pdf"><i class="fas fa-file-pdf"></i>Slides (French)</a>
       <a class="btn ghost" href="https://arxiv.org/abs/2603.22650"><i class="fas fa-scroll"></i>MAGICIAN paper</a>
       <a class="btn ghost" href="https://shiyao-li.github.io/magician/"><i class="fas fa-globe"></i>MAGICIAN website</a>
     </div>
@@ -281,15 +289,22 @@
 <section id="team">
   <div class="wrap">
     <div class="num">08 · Team</div>
-    <h2>Team</h2>
-    <p>Aubin Gouhot, Antoine Salomon, Faustine Delorme and Juan Carlos Prieto Calderon, students at the École des Ponts, supervised by Vincent Lepetit (IMAGINE lab), February to June 2026.</p>
+    <h2>Team <span class="hl">and timeline</span></h2>
+    <p>Aubin Gouhot, Antoine Salomon, Faustine Delorme and Juan Carlos Prieto Calderon, students at the École nationale des ponts et chaussées, supervised by Vincent Lepetit (IMAGINE lab), February to June 2026.</p>
+    <div class="timeline">
+      <div class="step"><div class="when">Step 1</div><h3>Getting started</h3><p>Reading the literature, starting with <a href="https://github.com/shiyao-li/NextBestPath">Next Best Path</a>, the method the project was first built around, then MAGICIAN and its code.</p></div>
+      <div class="step"><div class="when">Step 2</div><h3>Simulation and robot link</h3><p>Learning TIAGo's ROS system and writing a Python remote control. In parallel, a TIAGo simulation, later lost with the lab machine's Linux partition.</p></div>
+      <div class="step"><div class="when">Step 3</div><h3>Driving by hand</h3><p>Driving the robot from our scripts, capturing RGB-D frames with the camera pose, and the first point clouds.</p></div>
+      <div class="step"><div class="when">Step 4</div><h3>Manual scan</h3><p>Acquisitions of the room with moves we chose ourselves, to check navigation, capture and fusion, and the first 3D reconstructions.</p></div>
+      <div class="step"><div class="when">Step 5</div><h3>MAGICIAN on TIAGo</h3><p>Autonomous exploration of the room guided by MAGICIAN, then post-processing of the raw results.</p></div>
+    </div>
     <p>MAGICIAN and its code are the work of Shiyao Li, Antoine Guédon, Shizhe Chen and Vincent Lepetit. Thanks to Shiyao Li for walking us through the code.</p>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <div class="caps">MAGICIAN on TIAGo · École des Ponts · 2026</div>
+    <div class="caps">MAGICIAN on TIAGo · École nationale des ponts et chaussées · 2026</div>
     <a href="https://www.linkedin.com/in/aubingouhot"><i class="fab fa-linkedin"></i> LinkedIn</a>
     <a href="https://github.com/Aubinght/magician-tiago"><i class="fab fa-github"></i> GitHub</a>
   </div>
