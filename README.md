@@ -57,7 +57,7 @@ Two sources of error remain: the noise of the depth sensor, and the pose drift o
 After the run we tried three things to go further, all after acquisition rather than in the planning loop:
 
 - [MASt3R](https://github.com/naver/mast3r) on the 86 images (100 pairs, 15 of them loop closures, limited by the GPU) gives consistent poses and a denser cloud, 3.98 million points at 1 cm.
-- [MapAnything](https://github.com/facebookresearch/map-anything) for RGB-only depth: about 90 % of valid pixels instead of half, but it needs about 12 GB of GPU memory next to MAGICIAN, and we had 7.6 GB.
+- [MapAnything](https://github.com/facebookresearch/map-anything) for RGB-only depth: about 90 % of valid pixels instead of half, but MAGICIAN and MapAnything together need about 12 GB of GPU memory, and we had 7.6 GB.
 - UniDepth v2: lighter, but too noisy once the frames are merged.
 
 The logs of the real acquisitions (13 May, 19 May, 20 May and 3 June 2026) are in [`runs/`](runs/). The code, how it is organised and how to run it are described in [`CODE.md`](CODE.md).
