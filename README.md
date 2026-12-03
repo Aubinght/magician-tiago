@@ -5,7 +5,7 @@ Can an active mapping planner that was only tested in simulation drive a real ro
 Student project, École nationale des ponts et chaussées, February to June 2026, supervised by Vincent Lepetit (IMAGINE lab).
 Team: Aubin Gouhot, Antoine Salomon, Faustine Delorme, Juan Carlos Prieto Calderon.
 
-**[Project page](https://aubinght.github.io/magician-tiago/)** · **[Code guide](CODE.md)** · **[Poster (PDF)](docs/poster-magician-tiago.pdf)** · **[Slides (PDF, French)](docs/slides-magician-tiago-fr.pdf)**
+**[Project page](https://aubinght.github.io/magician-tiago/)** · **[Code guide](CODE.md)** · **[Poster (PDF)](docs/poster-magician-tiago.pdf)** · **[Slides (PDF, French)](docs/slides-magician-tiago-fr.pdf)** · **[Report (PDF, French)](docs/report-magician-tiago-fr.pdf)**
 
 ![TIAGo in the room](docs/images/tiago-in-room.jpg)
 
